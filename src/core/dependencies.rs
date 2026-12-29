@@ -1,7 +1,11 @@
+use crate::core::security::{
+    restrict_dir_permissions, validate_download_url, verify_file_sha256,
+};
 use crate::core::types::{ComputeBackend, WhisperModel};
 use directories::ProjectDirs;
 use reqwest::blocking::Client;
 use reqwest::header::{CONTENT_LENGTH, RANGE};
+use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -9,6 +13,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use thiserror::Error;
+
+const MAX_EXTRACTED_FILE_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_EXTRACTED_ARCHIVE_BYTES: u64 = 1_200 * 1024 * 1024;
 
 pub const FFMPEG_LINUX_URL: &str =
     "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz";
@@ -89,6 +96,9 @@ impl AppPaths {
         ] {
             fs::create_dir_all(dir)?;
         }
+        restrict_dir_permissions(&self.config_dir);
+        restrict_dir_permissions(&self.checkpoints_dir);
+        restrict_dir_permissions(&self.work_dir);
         Ok(())
     }
 
@@ -379,8 +389,19 @@ where
     F: FnMut(DownloadProgress),
 {
     paths.ensure_dirs()?;
+    let redirect_policy = Policy::custom(|attempt| {
+        if attempt.previous().len() >= 10 {
+            return attempt.error("Limite de redirecionamentos excedido.");
+        }
+        match validate_download_url(attempt.url().as_str()) {
+            Ok(_) => attempt.follow(),
+            Err(e) => attempt.error(e),
+        }
+    });
     let client = Client::builder()
         .user_agent("Sonora/0.1 (+https://github.com/sonora-app)")
+        .https_only(true)
+        .redirect(redirect_policy)
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(3600))
         .build()
@@ -566,6 +587,25 @@ fn download_file_resumable<F>(
 where
     F: FnMut(DownloadProgress),
 {
+    download_file_resumable_checked(client, url, dest, label, None, cancel, on_progress)
+}
+
+fn download_file_resumable_checked<F>(
+    client: &Client,
+    url: &str,
+    dest: &Path,
+    label: &str,
+    expected_sha256: Option<&str>,
+    cancel: &AtomicBool,
+    on_progress: &mut F,
+) -> Result<(), DependencyError>
+where
+    F: FnMut(DownloadProgress),
+{
+    validate_download_url(url).map_err(|e| DependencyError::Network {
+        item: label.to_string(),
+        message: e.to_string(),
+    })?;
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -641,6 +681,15 @@ where
 
     file.flush()?;
     drop(file);
+    if let Some(expected_hash) = expected_sha256 {
+        if let Err(err) = verify_file_sha256(&part_path, expected_hash) {
+            let _ = fs::remove_file(&part_path);
+            return Err(DependencyError::InvalidDownload(format!(
+                "{}: {}",
+                label, err
+            )));
+        }
+    }
     fs::rename(&part_path, dest)?;
     on_progress(DownloadProgress {
         item_label: label.to_string(),
@@ -652,16 +701,72 @@ where
     Ok(())
 }
 
+fn is_safe_extracted_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.contains("..")
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.chars().any(char::is_control)
+}
+
+fn copy_limited<R: Read>(
+    reader: &mut R,
+    target: &Path,
+    max_file_bytes: u64,
+    remaining_archive_bytes: &mut u64,
+    label: &str,
+) -> Result<(), DependencyError> {
+    let limit = max_file_bytes.min(*remaining_archive_bytes);
+    let mut out = File::create(target)?;
+    let mut limited = reader.take(limit.saturating_add(1));
+    let written = std::io::copy(&mut limited, &mut out)?;
+    if written > limit {
+        drop(out);
+        let _ = fs::remove_file(target);
+        return Err(DependencyError::Extract {
+            item: label.to_string(),
+            message: format!(
+                "Limite de segurança de descompressão excedido ({} bytes).",
+                limit
+            ),
+        });
+    }
+    *remaining_archive_bytes = remaining_archive_bytes.saturating_sub(written);
+    Ok(())
+}
+
 fn extract_matching_entries<F>(
     archive_path: &Path,
     bin_dir: &Path,
     label: &str,
+    target_name_for: F,
+) -> Result<(), DependencyError>
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    extract_matching_entries_with_limits(
+        archive_path,
+        bin_dir,
+        label,
+        MAX_EXTRACTED_FILE_BYTES,
+        MAX_EXTRACTED_ARCHIVE_BYTES,
+        target_name_for,
+    )
+}
+
+fn extract_matching_entries_with_limits<F>(
+    archive_path: &Path,
+    bin_dir: &Path,
+    label: &str,
+    max_file_bytes: u64,
+    max_archive_bytes: u64,
     mut target_name_for: F,
 ) -> Result<(), DependencyError>
 where
     F: FnMut(&str) -> Option<String>,
 {
     fs::create_dir_all(bin_dir)?;
+    let mut remaining = max_archive_bytes;
     let lower = archive_path.to_string_lossy().to_lowercase();
     if lower.ends_with(".zip") {
         let file = File::open(archive_path)?;
@@ -674,14 +779,19 @@ where
                 item: label.to_string(),
                 message: e.to_string(),
             })?;
+            if entry.is_dir() || entry.is_symlink() {
+                continue;
+            }
             let fname = Path::new(entry.name())
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or("");
             if let Some(out_name) = target_name_for(fname) {
+                if !is_safe_extracted_name(&out_name) {
+                    continue;
+                }
                 let target = bin_dir.join(out_name);
-                let mut out = File::create(&target)?;
-                std::io::copy(&mut entry, &mut out)?;
+                copy_limited(&mut entry, &target, max_file_bytes, &mut remaining, label)?;
                 set_executable(&target);
             }
         }
@@ -691,6 +801,8 @@ where
             xz2::read::XzDecoder::new(file),
             bin_dir,
             label,
+            max_file_bytes,
+            &mut remaining,
             target_name_for,
         )?;
     } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
@@ -699,6 +811,8 @@ where
             flate2::read::GzDecoder::new(file),
             bin_dir,
             label,
+            max_file_bytes,
+            &mut remaining,
             target_name_for,
         )?;
     }
@@ -709,6 +823,8 @@ fn extract_tar_matching<R: Read, F>(
     reader: R,
     bin_dir: &Path,
     label: &str,
+    max_file_bytes: u64,
+    remaining_archive_bytes: &mut u64,
     mut target_name_for: F,
 ) -> Result<(), DependencyError>
 where
@@ -724,14 +840,27 @@ where
             item: label.to_string(),
             message: e.to_string(),
         })?;
+        // Bloqueia symlinks, hardlinks, FIFOs e dispositivos (ASVS V12).
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
         let fname = entry
             .path()
             .ok()
             .and_then(|p| p.file_name().map(|s| s.to_string_lossy().to_string()))
             .unwrap_or_default();
         if let Some(out_name) = target_name_for(&fname) {
+            if !is_safe_extracted_name(&out_name) {
+                continue;
+            }
             let target = bin_dir.join(out_name);
-            entry.unpack(&target)?;
+            copy_limited(
+                &mut entry,
+                &target,
+                max_file_bytes,
+                remaining_archive_bytes,
+                label,
+            )?;
             set_executable(&target);
         }
     }
@@ -894,5 +1023,72 @@ mod tests {
         extract_binaries_by_name(&zip_path, &bin_dir, &["ffmpeg".to_string()], "teste").unwrap();
         assert_eq!(fs::read(bin_dir.join("ffmpeg")).unwrap(), b"bin-ffmpeg");
         assert!(!bin_dir.join("README.txt").exists());
+    }
+
+    #[test]
+    fn extract_zip_rejects_oversized_entry_anti_zip_bomb() {
+        let dir = tempfile::tempdir().unwrap();
+        let zip_path = dir.path().join("bomb.zip");
+        let bin_dir = dir.path().join("bin");
+
+        let file = File::create(&zip_path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        writer.start_file("ffmpeg", opts).unwrap();
+        writer.write_all(&vec![b'A'; 1024]).unwrap();
+        writer.finish().unwrap();
+
+        let err = extract_matching_entries_with_limits(
+            &zip_path,
+            &bin_dir,
+            "bomb",
+            128,
+            256,
+            |f| (f == "ffmpeg").then(|| f.to_string()),
+        )
+        .unwrap_err();
+        assert!(matches!(err, DependencyError::Extract { .. }));
+        assert!(!bin_dir.join("ffmpeg").exists());
+    }
+
+    #[test]
+    fn extract_tar_ignores_symlinks_and_extracts_only_regular_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let tar_path = dir.path().join("pkg.tar.gz");
+        let bin_dir = dir.path().join("bin");
+
+        {
+            let f = File::create(&tar_path).unwrap();
+            let enc = flate2::write::GzEncoder::new(f, flate2::Compression::default());
+            let mut builder = tar::Builder::new(enc);
+
+            let mut sym = tar::Header::new_gnu();
+            sym.set_entry_type(tar::EntryType::Symlink);
+            sym.set_size(0);
+            sym.set_mode(0o777);
+            sym.set_cksum();
+            builder
+                .append_link(&mut sym, "ffmpeg", "/etc/passwd")
+                .unwrap();
+
+            let data = b"regular-ffprobe";
+            let mut reg = tar::Header::new_gnu();
+            reg.set_entry_type(tar::EntryType::Regular);
+            reg.set_size(data.len() as u64);
+            reg.set_mode(0o755);
+            reg.set_cksum();
+            builder.append_data(&mut reg, "ffprobe", &data[..]).unwrap();
+            builder.finish().unwrap();
+        }
+
+        extract_binaries_by_name(
+            &tar_path,
+            &bin_dir,
+            &["ffmpeg".to_string(), "ffprobe".to_string()],
+            "tar-test",
+        )
+        .unwrap();
+        assert!(!bin_dir.join("ffmpeg").exists());
+        assert_eq!(fs::read(bin_dir.join("ffprobe")).unwrap(), b"regular-ffprobe");
     }
 }
