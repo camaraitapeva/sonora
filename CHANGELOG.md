@@ -7,6 +7,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.1.6] - 2026-12-29
+
+### Corrigido
+- **Download de modelos do Hugging Face (`src/core/security.rs`):** liberados os sufixos oficiais de CDN regional **`.cdn.hf.co`** e **`.xethub.hf.co`** (ex.: `us.gcp.cdn.hf.co`), corrigindo o bloqueio de redirect ao baixar `ggml-*.bin` e mantendo proteção estrita anti-spoofing por limite de ponto (`host.len() > suffix.len()`), HTTPS obrigatório e bloqueio de credenciais embutidas.
+- **Diagnóstico de erros de redirect/rede (`src/core/dependencies.rs`):** adicionado `format_reqwest_error`, percorrendo a cadeia `Error::source()` para exibir o motivo exato da falha na interface em vez de apenas `error following redirect for url (...)`.
+
 ## [0.1.5] - 2026-12-29
 
 ### Corrigido
