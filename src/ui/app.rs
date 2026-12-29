@@ -681,16 +681,40 @@ fn open_in_file_manager(dir: &Path) {
     let _ = Command::new("open").arg(&safe_dir).spawn();
 }
 
+const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/sonora.png");
+
+/// Decodifica o ícone oficial embutido (`assets/sonora.png`) em RGBA para a janela do SO.
+pub fn load_app_icon() -> Option<egui::IconData> {
+    let decoder = png::Decoder::new(std::io::Cursor::new(APP_ICON_PNG));
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let bytes = &buf[..info.buffer_size()];
+    if info.color_type != png::ColorType::Rgba {
+        return None;
+    }
+    Some(egui::IconData {
+        rgba: bytes.to_vec(),
+        width: info.width,
+        height: info.height,
+    })
+}
+
 pub fn run() -> eframe::Result<()> {
     let paths = AppPaths::discover();
     let settings = AppSettings::load_or_default(&paths.settings_file());
     let t = UiText::new(settings.ui_language);
 
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(t.window_title())
+        .with_inner_size([1080.0, 800.0])
+        .with_min_inner_size([780.0, 620.0]);
+    if let Some(icon) = load_app_icon() {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
+
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(t.window_title())
-            .with_inner_size([1080.0, 800.0])
-            .with_min_inner_size([780.0, 620.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
@@ -698,4 +722,17 @@ pub fn run() -> eframe::Result<()> {
         options,
         Box::new(|cc| Ok(Box::new(SonoraApp::new(cc)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_icon_loads_valid_rgba_dimensions() {
+        let icon = load_app_icon().expect("ícone oficial assets/sonora.png deve decodificar");
+        assert_eq!(icon.width, 256);
+        assert_eq!(icon.height, 256);
+        assert_eq!(icon.rgba.len(), 256 * 256 * 4);
+    }
 }
