@@ -339,7 +339,7 @@ impl SonoraApp {
                     PipelineEvent::Progress(p) => self.current_progress = Some(p),
                     PipelineEvent::JobCompleted { file_path, report } => {
                         if let Some(entry) = self.queue.iter_mut().find(|e| e.path == file_path) {
-                            entry.state = QueueItemState::Completed(report.clone());
+                            entry.state = QueueItemState::Completed(Box::new(report.clone()));
                         }
                         self.selected_report = Some(report);
                     }
@@ -421,7 +421,7 @@ impl SonoraApp {
             }
             QueueAction::SelectReport(i) => {
                 if let Some(QueueItemState::Completed(rep)) = self.queue.get(i).map(|e| &e.state) {
-                    self.selected_report = Some(rep.clone());
+                    self.selected_report = Some(rep.as_ref().clone());
                 }
             }
             _ => {}

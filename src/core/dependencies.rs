@@ -420,7 +420,11 @@ where
         }
     });
     let client = Client::builder()
-        .user_agent("Sonora/0.1 (+https://github.com/sonora-app)")
+        .user_agent(concat!(
+            "Sonora/",
+            env!("CARGO_PKG_VERSION"),
+            " (+https://github.com/sonora-app)"
+        ))
         .https_only(true)
         .redirect(redirect_policy)
         .connect_timeout(Duration::from_secs(20))

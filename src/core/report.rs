@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 /// Relatório técnico final consolidado ao término da transcrição.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TranscriptionReport {
+    #[serde(default = "default_app_version")]
+    pub app_version: String,
     pub source_file: String,
     pub source_size_bytes: u64,
     pub audio_duration_secs: f64,
@@ -32,6 +34,10 @@ pub struct TranscriptionReport {
     pub resumed_from_checkpoint: bool,
     pub output_files: Vec<PathBuf>,
     pub generated_at_iso: String,
+}
+
+fn default_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
 }
 
 pub struct ReportInput<'a> {
@@ -77,6 +83,7 @@ impl TranscriptionReport {
         }
 
         Self {
+            app_version: default_app_version(),
             source_file: input.source_file,
             source_size_bytes: input.source_size_bytes,
             audio_duration_secs: input.audio_duration_secs,
@@ -103,7 +110,10 @@ impl TranscriptionReport {
 
     pub fn to_plain_text(&self) -> String {
         let mut lines = vec![
-            "=== RELATÓRIO DE TRANSCRIÇÃO — SONORA ===".to_string(),
+            format!(
+                "=== RELATÓRIO DE TRANSCRIÇÃO — SONORA v{} ===",
+                self.app_version
+            ),
             format!(
                 "Arquivo de origem: {} ({})",
                 self.source_file,
@@ -219,6 +229,8 @@ mod tests {
         assert_eq!(rep.word_count, 11);
 
         let txt = rep.to_plain_text();
+        assert_eq!(rep.app_version, env!("CARGO_PKG_VERSION"));
+        assert!(txt.contains(&format!("SONORA v{}", env!("CARGO_PKG_VERSION"))));
         assert!(txt.contains("sessao_01.mp4"));
         assert!(txt.contains("6.0x"));
         assert!(txt.contains("Locutores detectados: 2"));

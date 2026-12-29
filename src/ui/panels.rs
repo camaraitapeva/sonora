@@ -20,7 +20,7 @@ pub enum QueueItemState {
     Pending,
     Resumable { done: usize, total: usize },
     Processing,
-    Completed(TranscriptionReport),
+    Completed(Box<TranscriptionReport>),
     Failed(String),
     Canceled,
 }
@@ -59,12 +59,15 @@ pub fn render_header_and_banner(
     card_frame().show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.vertical(|ui| {
-                ui.label(
-                    RichText::new("SONORA")
-                        .size(21.0)
-                        .strong()
-                        .color(TEXT_PRIMARY),
-                );
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("SONORA")
+                            .size(21.0)
+                            .strong()
+                            .color(TEXT_PRIMARY),
+                    );
+                    badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), TEXT_MUTED);
+                });
                 ui.label(
                     RichText::new(t.app_subtitle())
                         .size(11.5)

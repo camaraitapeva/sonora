@@ -23,8 +23,16 @@ impl UiText {
     // Header
     pub fn window_title(&self) -> &'static str {
         self.pick(
-            "Sonora — Transcrição de Reuniões e Sessões",
-            "Sonora — Meeting & Session Transcription",
+            concat!(
+                "Sonora v",
+                env!("CARGO_PKG_VERSION"),
+                " — Transcrição de Reuniões e Sessões"
+            ),
+            concat!(
+                "Sonora v",
+                env!("CARGO_PKG_VERSION"),
+                " — Meeting & Session Transcription"
+            ),
         )
     }
 

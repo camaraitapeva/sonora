@@ -1,0 +1,28 @@
+# Changelog
+
+Todas as mudanças relevantes do **Sonora** são documentadas neste arquivo.
+
+O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto adota **SemVer `0.MINOR.PATCH`** até que a primeira versão consolidada (`1.0.0`) seja atingida:
+- `0.1.x` (PATCH): correções de bugs, ajustes finos e endurecimento de segurança.
+- `0.x.0` (MINOR): novas funcionalidades relevantes.
+- `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
+
+## [0.1.0] - 2026-12-29
+
+### Adicionado
+- **Aplicativo desktop nativo (Windows e Linux)** em Rust (`egui` / `eframe`) com interface gráfica para seleção e fila em lote de arquivos de áudio/vídeo.
+- **Extração e normalização de áudio** via `ffmpeg`/`ffprobe` em WAV 16 kHz mono com filtros `highpass=80`, `lowpass=7500` e `loudnorm` (EBU R128).
+- **Transcrição local via `whisper-cli`** com detecção automática de hardware (CUDA, Vulkan e CPU), perfis de uso de recursos (*Leve*, *Equilibrado*, *Máximo*), prioridade reduzida de subprocesso, barra de progresso, ETA e relatório final (`.txt`/`.json`).
+- **Gerenciador automático de dependências** com download HTTPS resumível (`Range`) de `ffmpeg`/`ffprobe`, `whisper-cli`, modelos `ggml-*.bin` e pacote opcional de diarização ONNX.
+- **Checkpoints incrementais atômicos** para retomada segura de transcrições longas.
+- **Exportação multi-formato**: TXT corrido (padrão), TXT com timestamps, SRT, VTT, Markdown e DOCX.
+- **Especialização Câmara Municipal de Itapeva/SP**: 10 presets oficiais (Sessão Ordinária, Extraordinária/Solene, CEI/Processante e 7 Comissões Permanentes do RI Art. 35), normalizador toponímico opcional das 82 localidades urbanas/rurais e detector heurístico opcional de 8 fases regimentais.
+- **Internacionalização (i18n)** completa da interface em **Português (PT-BR)** e **Inglês (EN-US)**, independente do idioma de transcrição.
+- **Versionamento dinâmico**: exibição da versão (`v0.1.0`) no cabeçalho da UI, no título da janela, no relatório final e no `User-Agent` via `CARGO_PKG_VERSION`.
+
+### Segurança
+- Conformidade documentada em [SECURITY.md](SECURITY.md) e [docs/SECURITY_ANALYSIS.md](docs/SECURITY_ANALYSIS.md) cobrindo **OWASP ASVS Nível 2**, **OWASP TCASVS v5.0**, **DASVS** e **OWASP Desktop App Security Top 10**.
+- **HTTPS estrito + allowlist de domínios** em todos os hops de redirect, proteção anti-symlink e anti-*Zip Bomb* na extração, `safe_cli_path` (anti-*Argument Injection*), `sanitize_file_stem` (anti-traversal e nomes reservados Windows) e tetos de leitura JSON.
+- **Hardening desktop**: `[profile.release]` (`strip`, `lto = "thin"`, `panic = "abort"`, `overflow-checks = true`), flags de linker (Full RELRO + PIE no Linux; CFG + ASLR 64-bit + DEP no Windows), `SetDefaultDllDirectories`/`SetDllDirectoryW("")` no Windows, `verify_local_executable_safety`, `IntegrityManifest` SHA-256 local e `config/security.log` JSONL sanitizado com rotação em `2 MB`.
+- **Modo Sigiloso** (*Confidential Mode* para Sessões Secretas — RI Art. 98 / Art. 217 §2º): desativa checkpoints em disco, remove temporários via RAII (`TempDirGuard`), zera buffers sensíveis em memória (`zeroize`), bloqueia cópia para a área de transferência do SO e redige detalhes em `security.log`.
+- **CI/CD**: `.github/workflows/release.yml` com `clippy -D warnings`, `cargo test --lib`, `rustsec/audit-check@v2`, validação de tag vs `Cargo.toml`, geração de `SHA256SUMS.txt` e notas automáticas na GitHub Release.
