@@ -70,6 +70,7 @@ pub struct SonoraApp {
     pipeline_cancel: Option<Arc<AtomicBool>>,
 
     startup_rx: Option<Receiver<StartupResult>>,
+    did_initial_maximize: bool,
     app_icon_tex: Option<egui::TextureHandle>,
     camara_logo_tex: Option<egui::TextureHandle>,
 }
@@ -180,6 +181,7 @@ impl SonoraApp {
             pipeline_rx: None,
             pipeline_cancel: None,
             startup_rx: Some(startup_rx),
+            did_initial_maximize: false,
             app_icon_tex,
             camara_logo_tex,
         }
@@ -595,6 +597,10 @@ impl SonoraApp {
 
 impl eframe::App for SonoraApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if !self.did_initial_maximize {
+            self.did_initial_maximize = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        }
         let t = UiText::new(self.ui_language);
 
         if let Some(rx) = &self.startup_rx {
@@ -793,7 +799,6 @@ pub fn run() -> eframe::Result<()> {
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(t.window_title())
-        .with_maximized(true)
         .with_inner_size([1100.0, 660.0])
         .with_min_inner_size([760.0, 580.0]);
     if let Some(icon) = load_app_icon() {

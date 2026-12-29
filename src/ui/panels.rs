@@ -45,23 +45,30 @@ pub enum HeaderAction {
 const WIDE_LAYOUT_BREAKPOINT: f32 = 1200.0;
 const HEADER_CONTROL_HEIGHT: f32 = 26.0;
 
-fn render_header_title(ui: &mut Ui, t: &UiText) {
-    ui.vertical(|ui| {
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("SONORA")
-                    .size(21.0)
-                    .strong()
-                    .color(TEXT_PRIMARY),
-            );
-            badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), TEXT_MUTED);
-        });
+fn render_header_title(ui: &mut Ui) {
+    ui.horizontal(|ui| {
         ui.label(
-            RichText::new(t.app_subtitle())
-                .size(11.5)
-                .color(TEXT_MUTED),
+            RichText::new("SONORA")
+                .size(21.0)
+                .strong()
+                .color(TEXT_PRIMARY),
         );
+        badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), TEXT_MUTED);
     });
+}
+
+fn centered_label(ui: &mut Ui, text: &str) {
+    let rich = RichText::new(text).size(12.0).color(TEXT_MUTED);
+    let galley = egui::WidgetText::from(rich).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    let size = egui::vec2(galley.size().x, HEADER_CONTROL_HEIGHT);
+    let (rect, _resp) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let text_pos = egui::pos2(rect.left(), rect.center().y - galley.size().y * 0.5);
+    ui.painter().galley(text_pos, galley, TEXT_MUTED);
 }
 
 fn render_header_badges(ui: &mut Ui, t: &UiText, hardware: &HardwareInfo) {
@@ -95,7 +102,7 @@ fn render_header_controls(
         spacing.button_padding = egui::vec2(10.0, 4.0);
         spacing.item_spacing = egui::vec2(8.0, 6.0);
 
-        ui.label(RichText::new(t.resources_label()).size(12.0).color(TEXT_MUTED));
+        centered_label(ui, t.resources_label());
         let mut selected_profile = profile;
         egui::ComboBox::from_id_salt("resource_profile_combo")
             .selected_text(format!("{} • {} thr", t.resource_profile_label(profile), threads))
@@ -120,7 +127,7 @@ fn render_header_controls(
             action = HeaderAction::ToggleDepsWindow;
         }
 
-        ui.label(RichText::new(t.ui_lang_label()).size(12.0).color(TEXT_MUTED));
+        centered_label(ui, t.ui_lang_label());
         let mut selected_ui_lang = t.lang;
         egui::ComboBox::from_id_salt("ui_lang_combo")
             .selected_text(selected_ui_lang.short_label())
@@ -185,7 +192,7 @@ pub fn render_header_and_banner(
                     egui::vec2(left_w, 0.0),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
-                        render_header_title(ui, t);
+                        render_header_title(ui);
                         ui.add_space(10.0);
                         ui.horizontal_wrapped(|ui| {
                             render_header_badges(ui, t, hardware);
@@ -201,7 +208,7 @@ pub fn render_header_and_banner(
         } else {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
-                render_header_title(ui, t);
+                render_header_title(ui);
                 ui.add_space(4.0);
                 action = render_header_controls(ui, t, profile, threads);
             });
@@ -547,7 +554,9 @@ pub fn render_config_panel(
 
             ui.add_space(6.0);
             ui.label(RichText::new(t.output_formats_label()).strong().size(12.5));
+            ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(12.0, 8.0);
                 for fmt in OutputFormat::ALL {
                     let mut checked = output_config.formats.contains(fmt);
                     if ui.checkbox(&mut checked, t.format_label(*fmt)).changed() {
@@ -563,7 +572,9 @@ pub fn render_config_panel(
                 }
             });
 
+            ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(12.0, 8.0);
                 ui.checkbox(
                     &mut output_config.break_paragraphs_on_pause,
                     t.opt_break_paragraphs(),
@@ -584,7 +595,9 @@ pub fn render_config_panel(
                 }
             });
 
+            ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(12.0, 8.0);
                 if ui
                     .checkbox(confidential_mode, t.opt_confidential_mode())
                     .changed()
@@ -611,6 +624,7 @@ pub fn render_config_panel(
                 }
             });
 
+            ui.add_space(6.0);
             ui.separator();
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(t.preset_label()).strong().size(12.5));
@@ -936,21 +950,14 @@ pub fn render_dependencies_window(
     action
 }
 
-fn render_camara_logo_pill(ui: &mut Ui, logo: &egui::TextureHandle, max_height: f32) {
+fn render_camara_logo(ui: &mut Ui, logo: &egui::TextureHandle, max_height: f32) {
     let size = logo.size_vec2();
     let scale = (max_height / size.y.max(1.0)).min(1.0);
     let draw_size = size * scale;
-    // Pill claro sutil para manter leitura nítida da fachada e do texto no tema escuro.
-    egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(235, 240, 248, 225))
-        .corner_radius(egui::CornerRadius::same(6))
-        .inner_margin(egui::Margin::symmetric(8, 3))
-        .show(ui, |ui| {
-            ui.add(egui::Image::new((logo.id(), draw_size)));
-        });
+    ui.add(egui::Image::new((logo.id(), draw_size)));
 }
 
-/// Rodapé discreto com versão e logo institucional da Câmara Municipal de Itapeva.
+/// Rodapé discreto com versão, subtítulo e logo institucional da Câmara Municipal de Itapeva.
 pub fn render_branding_footer(
     ui: &mut Ui,
     t: &UiText,
@@ -958,13 +965,17 @@ pub fn render_branding_footer(
 ) {
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new(concat!("Sonora v", env!("CARGO_PKG_VERSION")))
-                .size(11.0)
-                .color(TEXT_MUTED),
+            RichText::new(format!(
+                "Sonora v{} - {}",
+                env!("CARGO_PKG_VERSION"),
+                t.app_subtitle()
+            ))
+            .size(11.0)
+            .color(TEXT_MUTED),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some(logo) = camara_logo {
-                render_camara_logo_pill(ui, logo, 30.0);
+                render_camara_logo(ui, logo, 32.0);
                 ui.add_space(6.0);
             }
             ui.label(
@@ -1021,7 +1032,7 @@ pub fn render_startup_loader(
 
         if let Some(logo) = camara_logo {
             ui.add_space(34.0);
-            render_camara_logo_pill(ui, logo, 42.0);
+            render_camara_logo(ui, logo, 47.0);
             ui.add_space(6.0);
             ui.label(
                 RichText::new(t.footer_institution_label())
