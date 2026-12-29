@@ -7,6 +7,21 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.1.3] - 2026-12-29
+
+### Adicionado
+- **Ícone oficial do Sonora:** gerados `assets/sonora.png` (256x256 RGBA) e `assets/sonora.ico` (7 resoluções: 16 a 256), substituindo o ícone padrão `"e"` do `eframe` na janela (Windows e Linux) e no executável `.exe` (`build.rs` + `winresource`).
+- **Metadados PE `VERSIONINFO` (Windows):** `ProductName`, `FileDescription`, `CompanyName` (*Câmara Municipal de Itapeva*), `LegalCopyright` e `OriginalFilename` embutidos no executável.
+- **Loader (splash screen) inicial assíncrono:** detecção de hardware e verificação de dependências movidas para thread em background, abrindo a janela imediatamente com ícone, spinner animado, status bilíngue e logo institucional.
+- **Logo da Câmara Municipal de Itapeva:** adicionado `assets/logo_camara.png` no rodapé discreto da interface e na tela de carregamento inicial.
+- **Assinatura Authenticode opcional no CI:** etapa condicional `signtool` com timestamp DigiCert em `.github/workflows/release.yml` (ativada automaticamente quando os secrets `WINDOWS_CERT_PFX_BASE64` e `WINDOWS_CERT_PASSWORD` forem configurados).
+- **Guia do Windows SmartScreen no `README.md`:** ícone oficial no topo e instruções de verificação `SHA256SUMS.txt`, `Unblock-File` e opções de assinatura digital.
+
+### Corrigido
+- **Layout responsivo para `1366x768`:** janela abre maximizada por padrão (restaurada `1100x660`, mínima `760x580`); cabeçalho e banner de dependências agora mantêm 1 linha acima de `1200 px` e quebram em 2 linhas organizadas abaixo disso, eliminando sobreposições.
+- **Alinhamento vertical no canto superior direito:** altura uniforme (`26 px`) aplicada aos combos e botões de controle.
+- **Padronização tipográfica:** todas as 52 ocorrências de travessão (`—`) em `src/` e `build.rs` foram substituídas por traço (`-`).
+
 ## [0.1.2] - 2026-12-29
 
 ### Segurança
