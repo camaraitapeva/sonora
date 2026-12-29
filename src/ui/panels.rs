@@ -2,10 +2,12 @@ use crate::core::dependencies::{AppPaths, DependencyStatusReport, DownloadProgre
 use crate::core::hardware::{recommended_threads, HardwareInfo};
 use crate::core::presets::PresetStore;
 use crate::core::report::TranscriptionReport;
+use crate::core::settings::UiLanguage;
 use crate::core::types::{
     format_bytes, format_duration_hms, JobProgress, Language, OutputConfig, OutputFormat,
     ResourceProfile, WhisperModel,
 };
+use crate::ui::i18n::UiText;
 use crate::ui::theme::{
     badge, banner_frame, card_frame, ACCENT_AMBER, ACCENT_BLUE, ACCENT_EMERALD, ACCENT_RED,
     TEXT_MUTED, TEXT_PRIMARY,
@@ -32,6 +34,7 @@ pub struct QueueEntry {
 
 pub enum HeaderAction {
     None,
+    UiLanguageChanged(UiLanguage),
     ProfileChanged(ResourceProfile),
     ToggleDepsWindow,
     StartDownload,
@@ -39,8 +42,10 @@ pub enum HeaderAction {
     RefreshDeps,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_header_and_banner(
     ui: &mut Ui,
+    t: &UiText,
     hardware: &HardwareInfo,
     profile: ResourceProfile,
     deps: &DependencyStatusReport,
@@ -61,20 +66,20 @@ pub fn render_header_and_banner(
                         .color(TEXT_PRIMARY),
                 );
                 ui.label(
-                    RichText::new("Transcrição local de reuniões de comissão e sessões ordinárias")
+                    RichText::new(t.app_subtitle())
                         .size(11.5)
                         .color(TEXT_MUTED),
                 );
             });
 
-            ui.add_space(16.0);
+            ui.add_space(12.0);
 
             let gpu_color = if hardware.recommended_backend.uses_gpu() {
                 ACCENT_EMERALD
             } else {
                 ACCENT_BLUE
             };
-            badge(ui, &hardware.recommended_backend.label(), gpu_color);
+            badge(ui, &t.backend_label(&hardware.recommended_backend), gpu_color);
             badge(
                 ui,
                 &format!(
@@ -86,23 +91,43 @@ pub fn render_header_and_banner(
             );
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Bibliotecas & Modelos").clicked() {
+                let mut selected_ui_lang = t.lang;
+                egui::ComboBox::from_id_salt("ui_lang_combo")
+                    .selected_text(selected_ui_lang.short_label())
+                    .width(74.0)
+                    .show_ui(ui, |ui| {
+                        for l in UiLanguage::ALL {
+                            if ui
+                                .selectable_value(&mut selected_ui_lang, *l, l.label())
+                                .changed()
+                            {
+                                action = HeaderAction::UiLanguageChanged(*l);
+                            }
+                        }
+                    });
+                ui.label(RichText::new(t.ui_lang_label()).size(11.5).color(TEXT_MUTED));
+
+                if ui.button(t.libs_and_models_btn()).clicked() {
                     action = HeaderAction::ToggleDepsWindow;
                 }
                 let mut selected_profile = profile;
                 egui::ComboBox::from_id_salt("resource_profile_combo")
-                    .selected_text(format!("{} • {} thr", profile.label(), threads))
+                    .selected_text(format!("{} • {} thr", t.resource_profile_label(profile), threads))
                     .show_ui(ui, |ui| {
                         for p in ResourceProfile::ALL {
                             if ui
-                                .selectable_value(&mut selected_profile, *p, p.label())
+                                .selectable_value(
+                                    &mut selected_profile,
+                                    *p,
+                                    t.resource_profile_label(*p),
+                                )
                                 .changed()
                             {
                                 action = HeaderAction::ProfileChanged(*p);
                             }
                         }
                     });
-                ui.label(RichText::new("Recursos:").size(12.0).color(TEXT_MUTED));
+                ui.label(RichText::new(t.resources_label()).size(12.0).color(TEXT_MUTED));
             });
         });
     });
@@ -118,12 +143,12 @@ pub fn render_header_and_banner(
             if downloading {
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("Baixando bibliotecas auxiliares automaticamente...")
+                        RichText::new(t.downloading_title())
                             .strong()
                             .color(TEXT_PRIMARY),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Cancelar download").clicked() {
+                        if ui.button(t.cancel_download_btn()).clicked() {
                             action = HeaderAction::CancelDownload;
                         }
                     });
@@ -131,8 +156,8 @@ pub fn render_header_and_banner(
                 if let Some(dp) = download_progress {
                     let frac = dp
                         .total_bytes
-                        .filter(|&t| t > 0)
-                        .map(|t| (dp.downloaded_bytes as f32 / t as f32).clamp(0.0, 1.0))
+                        .filter(|&tot| tot > 0)
+                        .map(|tot| (dp.downloaded_bytes as f32 / tot as f32).clamp(0.0, 1.0))
                         .unwrap_or(0.0);
                     let speed = if dp.speed_bps > 1.0 {
                         format!("{}/s", format_bytes(dp.speed_bps as u64))
@@ -164,16 +189,14 @@ pub fn render_header_and_banner(
                 ui.horizontal_wrapped(|ui| {
                     ui.vertical(|ui| {
                         ui.label(
-                            RichText::new(
-                                "Dependências auxiliares ausentes — download automático necessário:",
-                            )
-                            .strong()
-                            .color(accent),
+                            RichText::new(t.missing_deps_title())
+                                .strong()
+                                .color(accent),
                         );
                         ui.label(RichText::new(summary).size(12.0).color(TEXT_PRIMARY));
                         if let Some(err) = last_download_error {
                             ui.label(
-                                RichText::new(format!("Último erro: {}", err))
+                                RichText::new(format!("{} {}", t.last_error_prefix(), err))
                                     .size(11.5)
                                     .color(ACCENT_RED),
                             );
@@ -181,12 +204,12 @@ pub fn render_header_and_banner(
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .button(RichText::new("Baixar automaticamente agora").strong())
+                            .button(RichText::new(t.download_now_btn()).strong())
                             .clicked()
                         {
                             action = HeaderAction::StartDownload;
                         }
-                        if ui.button("Verificar novamente").clicked() {
+                        if ui.button(t.recheck_btn()).clicked() {
                             action = HeaderAction::RefreshDeps;
                         }
                     });
@@ -212,6 +235,7 @@ pub enum QueueAction {
 
 pub fn render_queue_panel(
     ui: &mut Ui,
+    t: &UiText,
     queue: &[QueueEntry],
     output_dir: Option<&Path>,
     busy: bool,
@@ -220,38 +244,35 @@ pub fn render_queue_panel(
 
     card_frame().show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Arquivos e Fila").size(15.0).strong());
+            ui.label(RichText::new(t.queue_title()).size(15.0).strong());
             ui.add_space(6.0);
             if ui
-                .add_enabled(!busy, egui::Button::new("Adicionar arquivos..."))
+                .add_enabled(!busy, egui::Button::new(t.add_files_btn()))
                 .clicked()
             {
                 action = QueueAction::PickFiles;
             }
             if ui
-                .add_enabled(!busy, egui::Button::new("Pasta de saída..."))
+                .add_enabled(!busy, egui::Button::new(t.output_dir_btn()))
                 .clicked()
             {
                 action = QueueAction::PickOutputDir;
             }
             if output_dir.is_some()
                 && ui
-                    .add_enabled(!busy, egui::Button::new("Usar pasta do arquivo"))
+                    .add_enabled(!busy, egui::Button::new(t.use_source_dir_btn()))
                     .clicked()
             {
                 action = QueueAction::ClearOutputDir;
             }
-            if !queue.is_empty()
-                && !busy
-                && ui.button("Limpar concluídos").clicked()
-            {
+            if !queue.is_empty() && !busy && ui.button(t.clear_finished_btn()).clicked() {
                 action = QueueAction::ClearFinished;
             }
         });
 
         let out_label = match output_dir {
-            Some(dir) => format!("Saída: {}", dir.display()),
-            None => "Saída: mesma pasta de cada arquivo selecionado".to_string(),
+            Some(dir) => format!("{} {}", t.output_custom_prefix(), dir.display()),
+            None => t.output_same_folder().to_string(),
         };
         ui.label(RichText::new(out_label).size(11.5).color(TEXT_MUTED));
         ui.add_space(4.0);
@@ -261,12 +282,7 @@ pub fn render_queue_panel(
                 egui::vec2(ui.available_width(), 96.0),
                 egui::Layout::centered_and_justified(egui::Direction::TopDown),
                 |ui| {
-                    ui.label(
-                        RichText::new(
-                            "Arraste vídeos ou áudios aqui (MP4, MKV, MOV, WEBM, MP3, WAV, M4A, OGG, FLAC)\nou clique em \"Adicionar arquivos...\"",
-                        )
-                        .color(TEXT_MUTED),
-                    );
+                    ui.label(RichText::new(t.drop_hint()).color(TEXT_MUTED));
                 },
             );
         } else {
@@ -290,19 +306,25 @@ pub fn render_queue_panel(
                             );
 
                             match &entry.state {
-                                QueueItemState::Pending => badge(ui, "Aguardando", TEXT_MUTED),
+                                QueueItemState::Pending => badge(ui, t.state_pending(), TEXT_MUTED),
                                 QueueItemState::Resumable { done, total } => {
-                                    badge(ui, &format!("Retomável {}/{}", done, total), ACCENT_AMBER)
+                                    badge(ui, &t.state_resumable(*done, *total), ACCENT_AMBER)
                                 }
-                                QueueItemState::Processing => badge(ui, "Processando", ACCENT_BLUE),
+                                QueueItemState::Processing => {
+                                    badge(ui, t.state_processing(), ACCENT_BLUE)
+                                }
                                 QueueItemState::Completed(_) => {
-                                    badge(ui, "Concluído", ACCENT_EMERALD);
-                                    if ui.small_button("Ver relatório").clicked() {
+                                    badge(ui, t.state_completed(), ACCENT_EMERALD);
+                                    if ui.small_button(t.view_report_btn()).clicked() {
                                         action = QueueAction::SelectReport(idx);
                                     }
                                 }
-                                QueueItemState::Failed(_) => badge(ui, "Erro", ACCENT_RED),
-                                QueueItemState::Canceled => badge(ui, "Cancelado", ACCENT_AMBER),
+                                QueueItemState::Failed(_) => {
+                                    badge(ui, t.state_failed(), ACCENT_RED)
+                                }
+                                QueueItemState::Canceled => {
+                                    badge(ui, t.state_canceled(), ACCENT_AMBER)
+                                }
                             }
 
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -347,6 +369,7 @@ pub struct PresetEditorState {
 
 pub enum ConfigAction {
     None,
+    SettingChanged,
     ModelChanged,
     DiarizationToggled,
     PresetSelected(String),
@@ -354,11 +377,13 @@ pub enum ConfigAction {
     NewPreset,
     DuplicatePreset,
     DeletePreset,
+    RestoreDefaults,
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_config_panel(
     ui: &mut Ui,
+    t: &UiText,
     language: &mut Language,
     model: &mut WhisperModel,
     output_config: &mut OutputConfig,
@@ -371,7 +396,7 @@ pub fn render_config_panel(
     let mut action = ConfigAction::None;
 
     card_frame().show(ui, |ui| {
-        ui.label(RichText::new("Configurações da Transcrição").size(15.0).strong());
+        ui.label(RichText::new(t.config_title()).size(15.0).strong());
         ui.add_space(4.0);
 
         ui.add_enabled_ui(!busy, |ui| {
@@ -379,25 +404,29 @@ pub fn render_config_panel(
                 .num_columns(2)
                 .spacing([14.0, 8.0])
                 .show(ui, |ui| {
-                    ui.label("Idioma:");
+                    ui.label(t.transcription_language_label());
+                    let prev_lang = *language;
                     egui::ComboBox::from_id_salt("lang_combo")
-                        .selected_text(language.label())
+                        .selected_text(t.language_label(*language))
                         .width(240.0)
                         .show_ui(ui, |ui| {
                             for l in Language::ALL {
-                                ui.selectable_value(language, *l, l.label());
+                                ui.selectable_value(language, *l, t.language_label(*l));
                             }
                         });
+                    if *language != prev_lang {
+                        action = ConfigAction::SettingChanged;
+                    }
                     ui.end_row();
 
-                    ui.label("Modelo Whisper (.bin):");
+                    ui.label(t.model_label());
                     let before_model = *model;
                     egui::ComboBox::from_id_salt("model_combo")
-                        .selected_text(model.label())
-                        .width(290.0)
+                        .selected_text(t.whisper_model_label(*model))
+                        .width(320.0)
                         .show_ui(ui, |ui| {
                             for m in WhisperModel::ALL {
-                                ui.selectable_value(model, *m, m.label());
+                                ui.selectable_value(model, *m, t.whisper_model_label(*m));
                             }
                         });
                     if *model != before_model {
@@ -407,11 +436,11 @@ pub fn render_config_panel(
                 });
 
             ui.add_space(6.0);
-            ui.label(RichText::new("Formatos de saída:").strong().size(12.5));
+            ui.label(RichText::new(t.output_formats_label()).strong().size(12.5));
             ui.horizontal_wrapped(|ui| {
                 for fmt in OutputFormat::ALL {
                     let mut checked = output_config.formats.contains(fmt);
-                    if ui.checkbox(&mut checked, fmt.label()).changed() {
+                    if ui.checkbox(&mut checked, t.format_label(*fmt)).changed() {
                         if checked {
                             output_config.formats.insert(*fmt);
                         } else {
@@ -427,35 +456,55 @@ pub fn render_config_panel(
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(
                     &mut output_config.break_paragraphs_on_pause,
-                    "Quebrar parágrafos em pausas longas (>2.5s)",
+                    t.opt_break_paragraphs(),
                 );
                 let prev_diar = *diarization_enabled;
-                ui.checkbox(
-                    diarization_enabled,
-                    "Identificar falantes (Locutor 1, Locutor 2... — ONNX)",
-                );
+                ui.checkbox(diarization_enabled, t.opt_diarization());
                 if *diarization_enabled != prev_diar {
                     action = ConfigAction::DiarizationToggled;
                 }
-                ui.checkbox(
-                    resume_checkpoints,
-                    "Retomar sessões interrompidas (checkpoint incremental)",
-                );
+                if ui
+                    .checkbox(resume_checkpoints, t.opt_resume_checkpoints())
+                    .changed()
+                {
+                    action = ConfigAction::SettingChanged;
+                }
+            });
+
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .checkbox(
+                        &mut output_config.mark_legislative_phases,
+                        t.opt_mark_phases(),
+                    )
+                    .changed()
+                {
+                    action = ConfigAction::SettingChanged;
+                }
+                if ui
+                    .checkbox(
+                        &mut output_config.normalize_itapeva_toponyms,
+                        t.opt_normalize_itapeva(),
+                    )
+                    .changed()
+                {
+                    action = ConfigAction::SettingChanged;
+                }
             });
 
             ui.separator();
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Preset de Glossário:").strong().size(12.5));
+                ui.label(RichText::new(t.preset_label()).strong().size(12.5));
                 let current_name = editor
                     .selected_preset_id
                     .as_deref()
                     .and_then(|id| preset_store.find(id))
                     .map(|p| p.name.as_str())
-                    .unwrap_or("Personalizado / Novo");
+                    .unwrap_or_else(|| t.preset_custom());
 
                 egui::ComboBox::from_id_salt("preset_combo")
                     .selected_text(current_name)
-                    .width(240.0)
+                    .width(340.0)
                     .show_ui(ui, |ui| {
                         for p in &preset_store.presets {
                             if ui
@@ -469,44 +518,45 @@ pub fn render_config_panel(
                             }
                         }
                     });
-                if ui.small_button("Novo").clicked() {
+                if ui.small_button(t.btn_new()).clicked() {
                     action = ConfigAction::NewPreset;
                 }
-                if ui.small_button("Salvar").clicked() {
+                if ui.small_button(t.btn_save()).clicked() {
                     action = ConfigAction::SavePreset;
                 }
                 if editor.selected_preset_id.is_some() {
-                    if ui.small_button("Duplicar").clicked() {
+                    if ui.small_button(t.btn_duplicate()).clicked() {
                         action = ConfigAction::DuplicatePreset;
                     }
-                    if ui.small_button("Excluir").clicked() {
+                    if ui.small_button(t.btn_delete()).clicked() {
                         action = ConfigAction::DeletePreset;
                     }
                 }
+                if ui.small_button(t.btn_restore_defaults()).clicked() {
+                    action = ConfigAction::RestoreDefaults;
+                }
             });
 
-            ui.collapsing("Editar termos e nomes do glossário (melhora precisão)", |ui| {
+            ui.collapsing(t.edit_glossary_header(), |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Nome:");
+                    ui.label(t.field_name());
                     ui.add(
                         egui::TextEdit::singleline(&mut editor.name)
-                            .desired_width(220.0)
-                            .hint_text("Ex.: Sessão Ordinária 2026"),
+                            .desired_width(240.0)
+                            .hint_text(t.hint_preset_name()),
                     );
-                    ui.label("Descrição:");
+                    ui.label(t.field_description());
                     ui.add(
                         egui::TextEdit::singleline(&mut editor.description)
-                            .desired_width(260.0)
-                            .hint_text("Opcional"),
+                            .desired_width(280.0)
+                            .hint_text(t.hint_optional()),
                     );
                 });
                 ui.add(
                     egui::TextEdit::multiline(&mut editor.prompt_text)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY)
-                        .hint_text(
-                            "Liste nomes de parlamentares, órgãos, siglas e termos regimentais separados por vírgula...",
-                        ),
+                        .hint_text(t.hint_prompt()),
                 );
             });
 
@@ -531,6 +581,7 @@ pub enum ExecutionAction {
 
 pub fn render_execution_and_report(
     ui: &mut Ui,
+    t: &UiText,
     busy: bool,
     can_start: bool,
     progress: Option<&JobProgress>,
@@ -541,7 +592,7 @@ pub fn render_execution_and_report(
     card_frame().show(ui, |ui| {
         ui.horizontal(|ui| {
             let start_btn = egui::Button::new(
-                RichText::new("Iniciar Transcrição")
+                RichText::new(t.start_btn())
                     .strong()
                     .color(Color32::WHITE),
             )
@@ -552,7 +603,7 @@ pub fn render_execution_and_report(
             if busy
                 && ui
                     .add(
-                        egui::Button::new(RichText::new("Cancelar").color(Color32::WHITE))
+                        egui::Button::new(RichText::new(t.cancel_btn()).color(Color32::WHITE))
                             .fill(ACCENT_RED),
                     )
                     .clicked()
@@ -561,7 +612,7 @@ pub fn render_execution_and_report(
             }
             if !busy && !can_start {
                 ui.label(
-                    RichText::new("Adicione ao menos um arquivo e garanta as dependências prontas.")
+                    RichText::new(t.start_disabled_hint())
                         .size(12.0)
                         .color(TEXT_MUTED),
                 );
@@ -576,7 +627,7 @@ pub fn render_execution_and_report(
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_else(|| p.file_path.display().to_string());
             ui.label(
-                RichText::new(format!("{} — {}", file_label, p.stage.label()))
+                RichText::new(format!("{} — {}", file_label, t.stage_label(&p.stage)))
                     .strong()
                     .color(TEXT_PRIMARY),
             );
@@ -588,7 +639,8 @@ pub fn render_execution_and_report(
             ui.horizontal_wrapped(|ui| {
                 ui.label(
                     RichText::new(format!(
-                        "Decorrido: {}",
+                        "{} {}",
+                        t.elapsed_label(),
                         format_duration_hms(p.elapsed_secs)
                     ))
                     .size(12.0)
@@ -597,15 +649,15 @@ pub fn render_execution_and_report(
                 let eta_text = p
                     .eta_secs
                     .map(format_duration_hms)
-                    .unwrap_or_else(|| "calculando...".to_string());
+                    .unwrap_or_else(|| t.calculating().to_string());
                 ui.label(
-                    RichText::new(format!("Restante (ETA): {}", eta_text))
+                    RichText::new(format!("{} {}", t.eta_label(), eta_text))
                         .size(12.0)
                         .color(ACCENT_BLUE),
                 );
                 if let Some(rt) = p.realtime_factor {
                     ui.label(
-                        RichText::new(format!("Velocidade: {:.1}x tempo real", rt))
+                        RichText::new(t.speed_label(rt))
                             .size(12.0)
                             .color(ACCENT_EMERALD),
                     );
@@ -619,23 +671,23 @@ pub fn render_execution_and_report(
         banner_frame(ACCENT_EMERALD).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    RichText::new("Relatório Final da Transcrição")
+                    RichText::new(t.report_title())
                         .size(15.0)
                         .strong()
                         .color(ACCENT_EMERALD),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Salvar .json").clicked() {
+                    if ui.button(t.save_json_btn()).clicked() {
                         action = ExecutionAction::SaveReportJson;
                     }
-                    if ui.button("Salvar .txt").clicked() {
+                    if ui.button(t.save_txt_btn()).clicked() {
                         action = ExecutionAction::SaveReportTxt;
                     }
-                    if ui.button("Copiar relatório").clicked() {
+                    if ui.button(t.copy_report_btn()).clicked() {
                         action = ExecutionAction::CopyReport;
                     }
                     if let Some(dir) = rep.output_files.first().and_then(|f| f.parent()) {
-                        if ui.button("Abrir pasta").clicked() {
+                        if ui.button(t.open_folder_btn()).clicked() {
                             action = ExecutionAction::OpenFolder(dir.to_path_buf());
                         }
                     }
@@ -646,7 +698,7 @@ pub fn render_execution_and_report(
                 .num_columns(2)
                 .spacing([18.0, 4.0])
                 .show(ui, |ui| {
-                    ui.label(RichText::new("Arquivo:").color(TEXT_MUTED));
+                    ui.label(RichText::new(t.rep_file()).color(TEXT_MUTED));
                     ui.label(format!(
                         "{} ({})",
                         rep.source_file,
@@ -654,48 +706,47 @@ pub fn render_execution_and_report(
                     ));
                     ui.end_row();
 
-                    ui.label(RichText::new("Duração / Tempo total:").color(TEXT_MUTED));
+                    ui.label(RichText::new(t.rep_duration_total()).color(TEXT_MUTED));
                     ui.label(format!(
-                        "{} / {} ({:.1}x tempo real)",
+                        "{} / {} ({:.1}x {})",
                         format_duration_hms(rep.audio_duration_secs),
                         format_duration_hms(rep.total_time_secs),
-                        rep.realtime_factor
+                        rep.realtime_factor,
+                        t.rep_realtime_suffix()
                     ));
                     ui.end_row();
 
-                    ui.label(RichText::new("Hardware / Threads:").color(TEXT_MUTED));
+                    ui.label(RichText::new(t.rep_hardware_threads()).color(TEXT_MUTED));
                     ui.label(format!(
                         "{} • {} ({} threads)",
-                        rep.backend.label(),
-                        rep.resource_profile.label(),
+                        t.backend_label(&rep.backend),
+                        t.resource_profile_label(rep.resource_profile),
                         rep.threads_used
                     ));
                     ui.end_row();
 
-                    ui.label(RichText::new("Modelo / Idioma:").color(TEXT_MUTED));
+                    ui.label(RichText::new(t.rep_model_lang()).color(TEXT_MUTED));
                     ui.label(format!(
                         "{} • {}",
                         rep.model.filename(),
-                        rep.language.label()
+                        t.language_label(rep.language)
                     ));
                     ui.end_row();
 
-                    ui.label(RichText::new("Conteúdo:").color(TEXT_MUTED));
-                    let sp_info = if rep.diarization_enabled {
-                        format!(" • {} locutores", rep.speakers_detected)
-                    } else {
-                        String::new()
-                    };
-                    ui.label(format!(
-                        "{} palavras • {} caracteres • {} segmentos{}",
-                        rep.word_count, rep.char_count, rep.segment_count, sp_info
+                    ui.label(RichText::new(t.rep_content()).color(TEXT_MUTED));
+                    ui.label(t.rep_content_summary(
+                        rep.word_count,
+                        rep.char_count,
+                        rep.segment_count,
+                        rep.diarization_enabled,
+                        rep.speakers_detected,
                     ));
                     ui.end_row();
                 });
 
             if !rep.output_files.is_empty() {
                 ui.add_space(4.0);
-                ui.label(RichText::new("Arquivos gerados:").strong().size(12.0));
+                ui.label(RichText::new(t.rep_files_generated()).strong().size(12.0));
                 for f in &rep.output_files {
                     ui.label(RichText::new(format!("• {}", f.display())).size(11.5));
                 }
@@ -708,19 +759,20 @@ pub fn render_execution_and_report(
 
 pub fn render_dependencies_window(
     ctx: &egui::Context,
+    t: &UiText,
     open: &mut bool,
     paths: &AppPaths,
     deps: &DependencyStatusReport,
     downloading: bool,
 ) -> Option<HeaderAction> {
     let mut action = None;
-    egui::Window::new("Bibliotecas Auxiliares e Modelos")
+    egui::Window::new(t.deps_window_title())
         .open(open)
         .resizable(true)
         .default_width(560.0)
         .show(ctx, |ui| {
             ui.label(
-                RichText::new(format!("Pasta de dados: {}", paths.root_dir.display()))
+                RichText::new(format!("{} {}", t.data_folder_label(), paths.root_dir.display()))
                     .size(11.5)
                     .color(TEXT_MUTED),
             );
@@ -732,7 +784,11 @@ pub fn render_dependencies_window(
                     } else {
                         ACCENT_AMBER
                     };
-                    let tag = if status.installed { "OK" } else { "AUSENTE" };
+                    let tag = if status.installed {
+                        t.status_ok()
+                    } else {
+                        t.status_missing()
+                    };
                     badge(ui, tag, color);
                     ui.vertical(|ui| {
                         ui.label(RichText::new(status.item.display_name()).strong());
@@ -745,11 +801,11 @@ pub fn render_dependencies_window(
             ui.horizontal(|ui| {
                 if !deps.all_ready()
                     && !downloading
-                    && ui.button("Baixar itens ausentes").clicked()
+                    && ui.button(t.download_missing_btn()).clicked()
                 {
                     action = Some(HeaderAction::StartDownload);
                 }
-                if ui.button("Verificar novamente").clicked() {
+                if ui.button(t.recheck_btn()).clicked() {
                     action = Some(HeaderAction::RefreshDeps);
                 }
             });

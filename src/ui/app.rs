@@ -6,7 +6,9 @@ use crate::core::hardware::HardwareInfo;
 use crate::core::pipeline::{inspect_resumable_checkpoint, run_batch, BatchConfig, PipelineEvent};
 use crate::core::presets::PresetStore;
 use crate::core::report::TranscriptionReport;
+use crate::core::settings::{AppSettings, UiLanguage};
 use crate::core::types::{JobProgress, Language, OutputConfig, ResourceProfile, WhisperModel};
+use crate::ui::i18n::UiText;
 use crate::ui::panels::{
     render_config_panel, render_dependencies_window, render_execution_and_report,
     render_header_and_banner, render_queue_panel, ConfigAction, ExecutionAction, HeaderAction,
@@ -33,6 +35,7 @@ enum DownloadEvent {
 pub struct SonoraApp {
     paths: AppPaths,
     hardware: HardwareInfo,
+    ui_language: UiLanguage,
     resource_profile: ResourceProfile,
     model: WhisperModel,
     language: Language,
@@ -65,41 +68,64 @@ impl SonoraApp {
 
         let paths = AppPaths::discover();
         let _ = paths.ensure_dirs();
-        let model = WhisperModel::default();
-        let language = Language::default();
+        let settings = AppSettings::load_or_default(&paths.settings_file());
+        let model = settings.model;
+        let language = settings.transcription_language;
         let hardware = HardwareInfo::detect(model);
-        let preset_store =
-            PresetStore::load_or_create(&paths.presets_file()).unwrap_or_else(|_| PresetStore::with_defaults());
+        let preset_store = PresetStore::load_or_create(&paths.presets_file())
+            .unwrap_or_else(|_| PresetStore::with_defaults());
 
-        let first_preset = preset_store.presets.first().cloned();
+        let initial_preset = settings
+            .selected_preset_id
+            .as_deref()
+            .and_then(|id| preset_store.find(id))
+            .or_else(|| preset_store.presets.first())
+            .cloned();
+
         let preset_editor = PresetEditorState {
-            selected_preset_id: first_preset.as_ref().map(|p| p.id.clone()),
-            name: first_preset
+            selected_preset_id: initial_preset.as_ref().map(|p| p.id.clone()),
+            name: initial_preset
                 .as_ref()
                 .map(|p| p.name.clone())
                 .unwrap_or_default(),
-            description: first_preset
+            description: initial_preset
                 .as_ref()
                 .map(|p| p.description.clone())
                 .unwrap_or_default(),
-            prompt_text: first_preset
+            prompt_text: initial_preset
                 .as_ref()
                 .map(|p| p.prompt_text.clone())
                 .unwrap_or_default(),
             feedback: None,
         };
 
-        let deps_report = check_dependencies(&paths, &hardware.recommended_backend, model, false);
+        let output_config = OutputConfig {
+            mark_legislative_phases: settings.mark_legislative_phases,
+            normalize_itapeva_toponyms: settings.normalize_itapeva_toponyms,
+            ..OutputConfig::default()
+        };
+
+        let deps_report = check_dependencies(
+            &paths,
+            &hardware.recommended_backend,
+            model,
+            settings.diarization_enabled,
+        );
+
+        let t = UiText::new(settings.ui_language);
+        cc.egui_ctx
+            .send_viewport_cmd(egui::ViewportCommand::Title(t.window_title().to_string()));
 
         Self {
             paths,
             hardware,
-            resource_profile: ResourceProfile::default(),
+            ui_language: settings.ui_language,
+            resource_profile: settings.resource_profile,
             model,
             language,
-            output_config: OutputConfig::default(),
-            diarization_enabled: false,
-            resume_checkpoints: true,
+            output_config,
+            diarization_enabled: settings.diarization_enabled,
+            resume_checkpoints: settings.resume_checkpoints,
             preset_store,
             preset_editor,
             deps_report,
@@ -118,6 +144,21 @@ impl SonoraApp {
         }
     }
 
+    fn save_settings(&self) {
+        let settings = AppSettings {
+            ui_language: self.ui_language,
+            resource_profile: self.resource_profile,
+            model: self.model,
+            transcription_language: self.language,
+            diarization_enabled: self.diarization_enabled,
+            resume_checkpoints: self.resume_checkpoints,
+            mark_legislative_phases: self.output_config.mark_legislative_phases,
+            normalize_itapeva_toponyms: self.output_config.normalize_itapeva_toponyms,
+            selected_preset_id: self.preset_editor.selected_preset_id.clone(),
+        };
+        let _ = settings.save_atomic(&self.paths.settings_file());
+    }
+
     fn refresh_dependencies(&mut self) {
         self.hardware.recompute_backend(self.model);
         self.deps_report = check_dependencies(
@@ -130,7 +171,10 @@ impl SonoraApp {
 
     fn refresh_resumable_badges(&mut self) {
         for entry in &mut self.queue {
-            if matches!(entry.state, QueueItemState::Pending | QueueItemState::Resumable { .. }) {
+            if matches!(
+                entry.state,
+                QueueItemState::Pending | QueueItemState::Resumable { .. }
+            ) {
                 entry.state = match inspect_resumable_checkpoint(
                     &self.paths,
                     &entry.path,
@@ -297,10 +341,19 @@ impl SonoraApp {
         }
     }
 
-    fn handle_header_action(&mut self, action: HeaderAction) {
+    fn handle_header_action(&mut self, ctx: &egui::Context, action: HeaderAction) {
         match action {
             HeaderAction::None => {}
-            HeaderAction::ProfileChanged(p) => self.resource_profile = p,
+            HeaderAction::UiLanguageChanged(lang) => {
+                self.ui_language = lang;
+                let t = UiText::new(lang);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Title(t.window_title().to_string()));
+                self.save_settings();
+            }
+            HeaderAction::ProfileChanged(p) => {
+                self.resource_profile = p;
+                self.save_settings();
+            }
             HeaderAction::ToggleDepsWindow => self.show_deps_window = !self.show_deps_window,
             HeaderAction::StartDownload => self.start_download(),
             HeaderAction::CancelDownload => {
@@ -313,11 +366,12 @@ impl SonoraApp {
     }
 
     fn handle_queue_action(&mut self, action: QueueAction) {
+        let t = UiText::new(self.ui_language);
         match action {
             QueueAction::None => {}
             QueueAction::PickFiles => {
                 if let Some(files) = rfd::FileDialog::new()
-                    .add_filter("Vídeo e Áudio", SUPPORTED_EXTS)
+                    .add_filter(t.file_dialog_media_filter(), SUPPORTED_EXTS)
                     .pick_files()
                 {
                     self.add_files(files);
@@ -348,11 +402,14 @@ impl SonoraApp {
     }
 
     fn handle_config_action(&mut self, action: ConfigAction) {
+        let t = UiText::new(self.ui_language);
         match action {
             ConfigAction::None => {}
+            ConfigAction::SettingChanged => self.save_settings(),
             ConfigAction::ModelChanged | ConfigAction::DiarizationToggled => {
                 self.refresh_dependencies();
                 self.refresh_resumable_badges();
+                self.save_settings();
             }
             ConfigAction::PresetSelected(id) => {
                 if let Some(p) = self.preset_store.find(&id).cloned() {
@@ -362,6 +419,7 @@ impl SonoraApp {
                     self.preset_editor.prompt_text = p.prompt_text;
                     self.language = p.default_language;
                     self.preset_editor.feedback = None;
+                    self.save_settings();
                 }
             }
             ConfigAction::NewPreset => {
@@ -383,8 +441,9 @@ impl SonoraApp {
                     Ok(saved) => {
                         self.preset_editor.selected_preset_id = Some(saved.id);
                         let _ = self.preset_store.save(&self.paths.presets_file());
+                        self.save_settings();
                         self.preset_editor.feedback =
-                            Some(("Preset salvo com sucesso.".to_string(), ACCENT_EMERALD));
+                            Some((t.feedback_preset_saved().to_string(), ACCENT_EMERALD));
                     }
                     Err(e) => {
                         self.preset_editor.feedback = Some((e.to_string(), ACCENT_RED));
@@ -397,8 +456,9 @@ impl SonoraApp {
                         self.preset_editor.selected_preset_id = Some(copy.id);
                         self.preset_editor.name = copy.name;
                         let _ = self.preset_store.save(&self.paths.presets_file());
+                        self.save_settings();
                         self.preset_editor.feedback =
-                            Some(("Preset duplicado.".to_string(), ACCENT_EMERALD));
+                            Some((t.feedback_preset_duplicated().to_string(), ACCENT_EMERALD));
                     }
                 }
             }
@@ -409,14 +469,24 @@ impl SonoraApp {
                     self.preset_editor.name.clear();
                     self.preset_editor.description.clear();
                     self.preset_editor.prompt_text.clear();
+                    self.save_settings();
                     self.preset_editor.feedback =
-                        Some(("Preset removido.".to_string(), ACCENT_EMERALD));
+                        Some((t.feedback_preset_removed().to_string(), ACCENT_EMERALD));
                 }
+            }
+            ConfigAction::RestoreDefaults => {
+                let added = self.preset_store.merge_missing_defaults();
+                if added > 0 {
+                    let _ = self.preset_store.save(&self.paths.presets_file());
+                }
+                self.preset_editor.feedback =
+                    Some((t.feedback_defaults_restored(added), ACCENT_EMERALD));
             }
         }
     }
 
     fn handle_execution_action(&mut self, ctx: &egui::Context, action: ExecutionAction) {
+        let t = UiText::new(self.ui_language);
         match action {
             ExecutionAction::None => {}
             ExecutionAction::StartBatch => self.start_batch(),
@@ -435,7 +505,7 @@ impl SonoraApp {
                 if let Some(rep) = &self.selected_report {
                     if let Some(path) = rfd::FileDialog::new()
                         .set_file_name("relatorio_transcricao.txt")
-                        .add_filter("Texto", &["txt"])
+                        .add_filter(t.file_dialog_text_filter(), &["txt"])
                         .save_file()
                     {
                         let _ = rep.save_text(&path);
@@ -466,7 +536,6 @@ impl eframe::App for SonoraApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
 
-        // Suporte nativo a Drag-and-Drop de vídeos e áudios.
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -478,10 +547,13 @@ impl eframe::App for SonoraApp {
             self.add_files(dropped);
         }
 
+        let t = UiText::new(self.ui_language);
+
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let header_action = render_header_and_banner(
                     ui,
+                    &t,
                     &self.hardware,
                     self.resource_profile,
                     &self.deps_report,
@@ -489,11 +561,12 @@ impl eframe::App for SonoraApp {
                     self.download_progress.as_ref(),
                     self.last_download_error.as_deref(),
                 );
-                self.handle_header_action(header_action);
+                self.handle_header_action(ctx, header_action);
                 ui.add_space(8.0);
 
                 let queue_action = render_queue_panel(
                     ui,
+                    &t,
                     &self.queue,
                     self.output_config.output_dir.as_deref(),
                     self.running_batch,
@@ -503,6 +576,7 @@ impl eframe::App for SonoraApp {
 
                 let config_action = render_config_panel(
                     ui,
+                    &t,
                     &mut self.language,
                     &mut self.model,
                     &mut self.output_config,
@@ -522,6 +596,7 @@ impl eframe::App for SonoraApp {
                         .any(|e| !matches!(e.state, QueueItemState::Completed(_)));
                 let exec_action = render_execution_and_report(
                     ui,
+                    &t,
                     self.running_batch,
                     can_start,
                     self.current_progress.as_ref(),
@@ -535,6 +610,7 @@ impl eframe::App for SonoraApp {
             let mut open = self.show_deps_window;
             let action = render_dependencies_window(
                 ctx,
+                &t,
                 &mut open,
                 &self.paths,
                 &self.deps_report,
@@ -542,7 +618,7 @@ impl eframe::App for SonoraApp {
             );
             self.show_deps_window = open;
             if let Some(a) = action {
-                self.handle_header_action(a);
+                self.handle_header_action(ctx, a);
             }
         }
     }
@@ -565,11 +641,15 @@ fn open_in_file_manager(dir: &Path) {
 }
 
 pub fn run() -> eframe::Result<()> {
+    let paths = AppPaths::discover();
+    let settings = AppSettings::load_or_default(&paths.settings_file());
+    let t = UiText::new(settings.ui_language);
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Sonora — Transcrição de Reuniões e Sessões")
-            .with_inner_size([1060.0, 780.0])
-            .with_min_inner_size([780.0, 600.0]),
+            .with_title(t.window_title())
+            .with_inner_size([1080.0, 800.0])
+            .with_min_inner_size([780.0, 620.0]),
         ..Default::default()
     };
     eframe::run_native(

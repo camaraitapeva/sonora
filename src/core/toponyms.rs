@@ -170,7 +170,7 @@ fn build_rules() -> Vec<(String, &'static str)> {
     for &(variant, canonical) in PHONETIC_RULES {
         rules.push((fold_ascii_lower(variant), canonical));
     }
-    rules.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    rules.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
     rules.dedup_by(|a, b| a.0 == b.0);
     rules
 }
