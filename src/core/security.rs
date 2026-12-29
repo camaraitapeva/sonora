@@ -34,6 +34,9 @@ const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
     "cas-bridge.xethub.hf.co",
 ];
 
+/// Sufixos oficiais de CDN regional do Hugging Face (sempre com limite de ponto à esquerda).
+const ALLOWED_DOWNLOAD_HOST_SUFFIXES: &[&str] = &[".cdn.hf.co", ".xethub.hf.co"];
+
 /// Nomes de dispositivos reservados no Windows (ASVS V12).
 const WINDOWS_RESERVED_NAMES: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
@@ -72,7 +75,10 @@ pub fn validate_download_url(raw_url: &str) -> Result<Url, SecurityError> {
         .map(|h| h.to_ascii_lowercase())
         .ok_or_else(|| SecurityError::InvalidUrl(raw_url.to_string()))?;
 
-    let allowed = ALLOWED_DOWNLOAD_HOSTS.iter().any(|&h| h == host);
+    let allowed = ALLOWED_DOWNLOAD_HOSTS.iter().any(|&h| h == host)
+        || ALLOWED_DOWNLOAD_HOST_SUFFIXES
+            .iter()
+            .any(|&suffix| host.ends_with(suffix) && host.len() > suffix.len());
     if !allowed {
         return Err(SecurityError::UntrustedHost(host));
     }
@@ -489,6 +495,18 @@ mod tests {
         )
         .is_ok());
         assert!(validate_download_url(
+            "https://us.gcp.cdn.hf.co/xet-bridge-us/abc/ggml-small.bin"
+        )
+        .is_ok());
+        assert!(validate_download_url(
+            "https://sa.gcp.cdn.hf.co/xet-bridge-sa/abc/ggml-small.bin"
+        )
+        .is_ok());
+        assert!(validate_download_url(
+            "https://cas-bridge.xethub.hf.co/some/path"
+        )
+        .is_ok());
+        assert!(validate_download_url(
             "https://objects.githubusercontent.com/github-production-release-asset/123"
         )
         .is_ok());
@@ -499,6 +517,18 @@ mod tests {
         ));
         assert!(matches!(
             validate_download_url("https://github.com.evil.example/file.zip"),
+            Err(SecurityError::UntrustedHost(_))
+        ));
+        assert!(matches!(
+            validate_download_url("https://evilcdn.hf.co/file.bin"),
+            Err(SecurityError::UntrustedHost(_))
+        ));
+        assert!(matches!(
+            validate_download_url("https://us.gcp.cdn.hf.co.evil.com/file.bin"),
+            Err(SecurityError::UntrustedHost(_))
+        ));
+        assert!(matches!(
+            validate_download_url("https://.cdn.hf.co/file.bin"),
             Err(SecurityError::UntrustedHost(_))
         ));
         assert!(matches!(

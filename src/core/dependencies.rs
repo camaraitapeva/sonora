@@ -641,6 +641,20 @@ where
     Ok(())
 }
 
+fn format_reqwest_error(err: &reqwest::Error) -> String {
+    let mut msg = err.to_string();
+    let mut src = std::error::Error::source(err);
+    while let Some(cause) = src {
+        let part = cause.to_string();
+        if !part.is_empty() && !msg.contains(&part) {
+            msg.push_str(" - ");
+            msg.push_str(&part);
+        }
+        src = cause.source();
+    }
+    msg
+}
+
 fn resolve_whisper_release_url(
     client: &Client,
     backend: &ComputeBackend,
@@ -650,7 +664,7 @@ fn resolve_whisper_release_url(
         .send()
         .map_err(|e| DependencyError::Network {
             item: "whisper.cpp release API".to_string(),
-            message: e.to_string(),
+            message: format_reqwest_error(&e),
         })?;
     if !resp.status().is_success() {
         return Err(DependencyError::Network {
@@ -660,7 +674,7 @@ fn resolve_whisper_release_url(
     }
     let val: serde_json::Value = resp.json().map_err(|e| DependencyError::Network {
         item: "whisper.cpp release API".to_string(),
-        message: e.to_string(),
+        message: format_reqwest_error(&e),
     })?;
     let releases: &[serde_json::Value] = val.as_array().map(Vec::as_slice).unwrap_or(&[]);
 
@@ -727,7 +741,7 @@ where
 
     let mut resp = req.send().map_err(|e| DependencyError::Network {
         item: label.to_string(),
-        message: e.to_string(),
+        message: format_reqwest_error(&e),
     })?;
     if !resp.status().is_success() && resp.status().as_u16() != 206 {
         return Err(DependencyError::Network {
