@@ -423,7 +423,7 @@ where
         .user_agent(concat!(
             "Sonora/",
             env!("CARGO_PKG_VERSION"),
-            " (+https://github.com/camaraitapevatl/sonora)"
+            " (+https://github.com/camaraitapeva/sonora)"
         ))
         .https_only(true)
         .redirect(redirect_policy)

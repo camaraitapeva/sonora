@@ -23,7 +23,7 @@ Transcritor desktop nativo multiplataforma (**Windows** e **Linux**) em **Rust (
 
 ## Download e Verificação de Integridade
 
-Baixe os binários prontos para uso na aba [**Releases**](https://github.com/camaraitapevatl/sonora/releases):
+Baixe os binários prontos para uso na aba [**Releases**](https://github.com/camaraitapeva/sonora/releases):
 
 - **Windows (x64):** `sonora-windows-x64.exe`
 - **Linux (x64):** `sonora-linux-x64`
@@ -56,7 +56,7 @@ sudo apt-get install -y --no-install-recommends \
   libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
   libxkbcommon-dev libwayland-dev libfontconfig1-dev libgl1-mesa-dev pkg-config
 
-git clone https://github.com/camaraitapevatl/sonora.git
+git clone https://github.com/camaraitapeva/sonora.git
 cd sonora
 cargo test --lib
 cargo build --release
