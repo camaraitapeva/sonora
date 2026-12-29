@@ -6,6 +6,7 @@ use crate::core::hardware::HardwareInfo;
 use crate::core::pipeline::{inspect_resumable_checkpoint, run_batch, BatchConfig, PipelineEvent};
 use crate::core::presets::PresetStore;
 use crate::core::report::TranscriptionReport;
+use crate::core::security::{set_confidential_logging, zeroize_report};
 use crate::core::settings::{AppSettings, UiLanguage};
 use crate::core::types::{JobProgress, Language, OutputConfig, ResourceProfile, WhisperModel};
 use crate::ui::i18n::UiText;
@@ -70,6 +71,7 @@ impl SonoraApp {
         let paths = AppPaths::discover();
         let _ = paths.ensure_dirs();
         let settings = AppSettings::load_or_default(&paths.settings_file());
+        set_confidential_logging(settings.confidential_mode);
         let model = settings.model;
         let language = settings.transcription_language;
         let hardware = HardwareInfo::detect(model);
@@ -147,6 +149,7 @@ impl SonoraApp {
     }
 
     fn save_settings(&self) {
+        set_confidential_logging(self.confidential_mode);
         let settings = AppSettings {
             ui_language: self.ui_language,
             resource_profile: self.resource_profile,
@@ -160,6 +163,18 @@ impl SonoraApp {
             selected_preset_id: self.preset_editor.selected_preset_id.clone(),
         };
         let _ = settings.save_atomic(&self.paths.settings_file());
+    }
+
+    fn zeroize_cached_reports(&mut self) {
+        for entry in &mut self.queue {
+            if let QueueItemState::Completed(rep) = &mut entry.state {
+                zeroize_report(rep);
+            }
+        }
+        if let Some(rep) = self.selected_report.as_mut() {
+            zeroize_report(rep);
+        }
+        self.selected_report = None;
     }
 
     fn refresh_dependencies(&mut self) {
@@ -298,6 +313,11 @@ impl SonoraApp {
         };
 
         self.running_batch = true;
+        if self.confidential_mode {
+            if let Some(rep) = self.selected_report.as_mut() {
+                zeroize_report(rep);
+            }
+        }
         self.selected_report = None;
         self.current_progress = None;
         self.pipeline_rx = Some(rx);
@@ -388,6 +408,9 @@ impl SonoraApp {
             }
             QueueAction::ClearOutputDir => self.output_config.output_dir = None,
             QueueAction::ClearFinished => {
+                if self.confidential_mode {
+                    self.zeroize_cached_reports();
+                }
                 self.queue
                     .retain(|e| !matches!(e.state, QueueItemState::Completed(_)));
             }
@@ -501,8 +524,10 @@ impl SonoraApp {
             }
             ExecutionAction::OpenFolder(dir) => open_in_file_manager(&dir),
             ExecutionAction::CopyReport => {
-                if let Some(rep) = &self.selected_report {
-                    ctx.copy_text(rep.to_plain_text());
+                if !self.confidential_mode {
+                    if let Some(rep) = &self.selected_report {
+                        ctx.copy_text(rep.to_plain_text());
+                    }
                 }
             }
             ExecutionAction::SaveReportTxt => {
@@ -604,6 +629,7 @@ impl eframe::App for SonoraApp {
                     &t,
                     self.running_batch,
                     can_start,
+                    self.confidential_mode,
                     self.current_progress.as_ref(),
                     self.selected_report.as_ref(),
                 );
@@ -625,6 +651,12 @@ impl eframe::App for SonoraApp {
             if let Some(a) = action {
                 self.handle_header_action(ctx, a);
             }
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.confidential_mode {
+            self.zeroize_cached_reports();
         }
     }
 }

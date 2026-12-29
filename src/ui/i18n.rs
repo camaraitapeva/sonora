@@ -496,6 +496,13 @@ impl UiText {
         self.pick("Copiar relatório", "Copy report")
     }
 
+    pub fn copy_report_blocked_confidential_hint(&self) -> &'static str {
+        self.pick(
+            "Cópia para a área de transferência desativada no Modo Sigiloso (evita retenção no histórico do SO).",
+            "Clipboard copy disabled in Confidential Mode (prevents retention in OS clipboard history).",
+        )
+    }
+
     pub fn save_txt_btn(&self) -> &'static str {
         self.pick("Salvar .txt", "Save .txt")
     }
@@ -590,6 +597,10 @@ mod tests {
         assert_ne!(pt.report_title(), en.report_title());
         assert_ne!(pt.opt_mark_phases(), en.opt_mark_phases());
         assert_ne!(pt.opt_normalize_itapeva(), en.opt_normalize_itapeva());
+        assert_ne!(
+            pt.copy_report_blocked_confidential_hint(),
+            en.copy_report_blocked_confidential_hint()
+        );
         assert!(pt.state_resumable(2, 5).contains("Retomável"));
         assert!(en.state_resumable(2, 5).contains("Resumable"));
         assert!(pt

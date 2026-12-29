@@ -594,6 +594,7 @@ pub fn render_execution_and_report(
     t: &UiText,
     busy: bool,
     can_start: bool,
+    confidential_mode: bool,
     progress: Option<&JobProgress>,
     report: Option<&TranscriptionReport>,
 ) -> ExecutionAction {
@@ -693,7 +694,10 @@ pub fn render_execution_and_report(
                     if ui.button(t.save_txt_btn()).clicked() {
                         action = ExecutionAction::SaveReportTxt;
                     }
-                    if ui.button(t.copy_report_btn()).clicked() {
+                    let copy_resp = ui
+                        .add_enabled(!confidential_mode, egui::Button::new(t.copy_report_btn()))
+                        .on_disabled_hover_text(t.copy_report_blocked_confidential_hint());
+                    if copy_resp.clicked() {
                         action = ExecutionAction::CopyReport;
                     }
                     if let Some(dir) = rep.output_files.first().and_then(|f| f.parent()) {
