@@ -1,0 +1,23 @@
+# Configuração do cargo-audit (OWASP ASVS V14 / Desktop Top 10 DA9).
+#
+# A dependência direta `zip` já foi atualizada para `zip = "9"` (>= 9.10.1, corrigida).
+# Os IDs abaixo permanecem apenas na dependência transitiva `docx-rs 0.4.22 -> zip 8.6.0`
+# (versão mais recente de `docx-rs` no crates.io em 2026-12-29).
+#
+# Justificativa de risco aceito temporariamente:
+# - O Sonora usa `docx-rs` EXCLUSIVAMENTE para ESCRITA de arquivos `.docx` (Docx, Paragraph, Run).
+# - Nenhuma função vulnerável (`ZipArchive::extract`, `ZipStreamReader::extract`, AES,
+#   Shrink/Reduce/Implode ou preservação de SUID/SGID/symlinks) é alcançável via `docx-rs`.
+# - Remover estas exceções assim que `docx-rs` publicar uma versão com `zip >= 9.0.5`.
+
+[advisories]
+ignore = [
+    "RUSTSEC-2026-0367",
+    "RUSTSEC-2026-0368",
+    "RUSTSEC-2026-0369",
+    "RUSTSEC-2026-0429",
+    "RUSTSEC-2026-0545",
+    "RUSTSEC-2026-0546",
+    "RUSTSEC-2026-0547",
+    "RUSTSEC-2026-0548",
+]

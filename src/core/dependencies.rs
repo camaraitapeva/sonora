@@ -845,7 +845,10 @@ where
             if entry.is_dir() || entry.is_symlink() {
                 continue;
             }
-            let fname = Path::new(entry.name())
+            let Ok(entry_name) = entry.name() else {
+                continue;
+            };
+            let fname = Path::new(entry_name.as_ref())
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or("");
