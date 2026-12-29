@@ -7,5 +7,6 @@ pub mod hardware;
 pub mod pipeline;
 pub mod presets;
 pub mod report;
+pub mod settings;
 pub mod types;
 pub mod whisper;
