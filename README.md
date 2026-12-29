@@ -2,7 +2,7 @@
 
 Transcritor desktop nativo multiplataforma (**Windows** e **Linux**) em **Rust (`egui` / `eframe`)** para reuniões de comissão e sessões ordinárias, com processamento **100% local**, aceleração por GPU (**CUDA** / **Vulkan**) ou **CPU**, e foco em privacidade e segurança.
 
-> **Versão atual:** `v0.1.1` — desenvolvimento ativo em esquema **SemVer `0.MINOR.PATCH`** até a consolidação da `1.0.0`. Consulte o [CHANGELOG.md](CHANGELOG.md).
+> **Versão atual:** `v0.1.2` — desenvolvimento ativo em esquema **SemVer `0.MINOR.PATCH`** até a consolidação da `1.0.0`. Consulte o [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

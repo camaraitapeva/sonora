@@ -7,6 +7,16 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.1.2] - 2026-12-29
+
+### Segurança
+- **Atualização do crate `zip` para `v9.10.1`** em `Cargo.toml` (adaptando `entry.name()` em `src/core/dependencies.rs` para `Result`), eliminando todas as vulnerabilidades diretas reportadas pelo `cargo-audit`.
+- **Exceções temporárias documentadas em `.cargo/audit.toml`** para os 8 advisories transitivos de `docx-rs 0.4.22 -> zip 8.6.0` (inalcançáveis, pois `docx-rs` é usado exclusivamente para escrita de `.docx`).
+
+### CI/CD e Releases
+- **Auditoria mais rápida e sem erro `403`:** substituição de `rustsec/audit-check@v2` por `taiki-e/install-action@cargo-audit` + `cargo audit`, mantendo `permissions: contents: read`.
+- **Notas completas nas Releases:** workflow agora extrai automaticamente a seção correspondente do `CHANGELOG.md` para o corpo da GitHub Release (`body_path`) e mantém `generate_release_notes: true` com o comparativo completo de commits.
+
 ## [0.1.1] - 2026-12-29
 
 ### Alterado

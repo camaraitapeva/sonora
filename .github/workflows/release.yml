@@ -131,9 +131,25 @@ jobs:
           sha256sum sonora-linux-x64 sonora-windows-x64.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Extract release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          awk -v ver="$TAG_VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { found=1; print; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release_notes.md
+          if [ ! -s release_notes.md ]; then
+            echo "Erro: seção [${TAG_VERSION}] não encontrada em CHANGELOG.md." >&2
+            exit 1
+          fi
+          cat release_notes.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          body_path: release_notes.md
           generate_release_notes: true
 
