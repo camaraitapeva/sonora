@@ -7,6 +7,19 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.1.4] - 2026-12-29
+
+### Corrigido
+- **Maximização inicial no Windows (`src/ui/app.rs`):** removido `.with_maximized(true)` do `ViewportBuilder` (que abria a janela em `1100x660` com o botão "Restaurar" já ativo) e substituído por `ViewportCommand::Maximized(true)` enviado uma única vez no primeiro frame após a criação da janela nativa.
+- **Alinhamento vertical dos rótulos do cabeçalho (`src/ui/panels.rs`):** adicionado helper `centered_label` com altura fixa (`HEADER_CONTROL_HEIGHT = 26 px`) aplicado a `Recursos:` e `Idioma:`, eliminando o desalinhamento de `Recursos:` em relação ao `ComboBox`.
+- **Logo da Câmara diretamente no fundo escuro (`src/ui/panels.rs`):** removido o `Frame` claro (`render_camara_logo_pill` substituído por `render_camara_logo`), eliminando o pill claro no rodapé e a barra branca horizontal no loader.
+
+### Alterado
+- **Espaçamento da seção de formatos e opções (`src/ui/panels.rs`):** ampliado o respiro vertical entre o rótulo de formatos de saída e as 3 linhas de checkboxes (`add_space(6.0)`/`add_space(8.0)` e `item_spacing = [12, 8]`).
+- **Tamanho do logo da Câmara (`src/ui/panels.rs`):** aumentado em `+5 px` no loader (`42 px` -> `47 px`) e ajustado para `32 px` no rodapé, mantendo o texto discreto `Câmara Municipal de Itapeva` ao lado.
+- **Subtítulo movido para o rodapé (`src/ui/panels.rs`):** removido do cabeçalho superior e exibido como `Sonora v0.1.4 - Transcrição local de reuniões de comissão e sessões ordinárias` (e equivalente em EN-US) no canto inferior esquerdo.
+- **Metadados "About" no GitHub:** adicionadas descrição bilíngue (PT-BR / EN), website oficial (`https://www.itapeva.sp.leg.br`) e tópicos no repositório `camaraitapeva/sonora`.
+
 ## [0.1.3] - 2026-12-29
 
 ### Adicionado
