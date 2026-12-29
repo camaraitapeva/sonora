@@ -42,6 +42,125 @@ pub enum HeaderAction {
     RefreshDeps,
 }
 
+const WIDE_LAYOUT_BREAKPOINT: f32 = 1200.0;
+const HEADER_CONTROL_HEIGHT: f32 = 26.0;
+
+fn render_header_title(ui: &mut Ui, t: &UiText) {
+    ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("SONORA")
+                    .size(21.0)
+                    .strong()
+                    .color(TEXT_PRIMARY),
+            );
+            badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), TEXT_MUTED);
+        });
+        ui.label(
+            RichText::new(t.app_subtitle())
+                .size(11.5)
+                .color(TEXT_MUTED),
+        );
+    });
+}
+
+fn render_header_badges(ui: &mut Ui, t: &UiText, hardware: &HardwareInfo) {
+    let gpu_color = if hardware.recommended_backend.uses_gpu() {
+        ACCENT_EMERALD
+    } else {
+        ACCENT_BLUE
+    };
+    badge(ui, &t.backend_label(&hardware.recommended_backend), gpu_color);
+    badge(
+        ui,
+        &format!(
+            "RAM: {} / {}",
+            format_bytes(hardware.available_ram_mb * 1024 * 1024),
+            format_bytes(hardware.total_ram_mb * 1024 * 1024)
+        ),
+        TEXT_MUTED,
+    );
+}
+
+fn render_header_controls(
+    ui: &mut Ui,
+    t: &UiText,
+    profile: ResourceProfile,
+    threads: usize,
+) -> HeaderAction {
+    let mut action = HeaderAction::None;
+    ui.horizontal_wrapped(|ui| {
+        let spacing = ui.spacing_mut();
+        spacing.interact_size.y = HEADER_CONTROL_HEIGHT;
+        spacing.button_padding = egui::vec2(10.0, 4.0);
+        spacing.item_spacing = egui::vec2(8.0, 6.0);
+
+        ui.label(RichText::new(t.resources_label()).size(12.0).color(TEXT_MUTED));
+        let mut selected_profile = profile;
+        egui::ComboBox::from_id_salt("resource_profile_combo")
+            .selected_text(format!("{} • {} thr", t.resource_profile_label(profile), threads))
+            .show_ui(ui, |ui| {
+                for p in ResourceProfile::ALL {
+                    if ui
+                        .selectable_value(
+                            &mut selected_profile,
+                            *p,
+                            t.resource_profile_label(*p),
+                        )
+                        .changed()
+                    {
+                        action = HeaderAction::ProfileChanged(*p);
+                    }
+                }
+            });
+
+        let libs_btn = egui::Button::new(t.libs_and_models_btn())
+            .min_size(egui::vec2(0.0, HEADER_CONTROL_HEIGHT));
+        if ui.add(libs_btn).clicked() {
+            action = HeaderAction::ToggleDepsWindow;
+        }
+
+        ui.label(RichText::new(t.ui_lang_label()).size(12.0).color(TEXT_MUTED));
+        let mut selected_ui_lang = t.lang;
+        egui::ComboBox::from_id_salt("ui_lang_combo")
+            .selected_text(selected_ui_lang.short_label())
+            .width(74.0)
+            .show_ui(ui, |ui| {
+                for l in UiLanguage::ALL {
+                    if ui
+                        .selectable_value(&mut selected_ui_lang, *l, l.label())
+                        .changed()
+                    {
+                        action = HeaderAction::UiLanguageChanged(*l);
+                    }
+                }
+            });
+    });
+    action
+}
+
+fn render_banner_buttons(ui: &mut Ui, t: &UiText) -> HeaderAction {
+    let mut action = HeaderAction::None;
+    ui.horizontal_wrapped(|ui| {
+        let spacing = ui.spacing_mut();
+        spacing.interact_size.y = HEADER_CONTROL_HEIGHT;
+        spacing.button_padding = egui::vec2(10.0, 4.0);
+        spacing.item_spacing = egui::vec2(8.0, 6.0);
+
+        let recheck_btn =
+            egui::Button::new(t.recheck_btn()).min_size(egui::vec2(0.0, HEADER_CONTROL_HEIGHT));
+        if ui.add(recheck_btn).clicked() {
+            action = HeaderAction::RefreshDeps;
+        }
+        let download_btn = egui::Button::new(RichText::new(t.download_now_btn()).strong())
+            .min_size(egui::vec2(0.0, HEADER_CONTROL_HEIGHT));
+        if ui.add(download_btn).clicked() {
+            action = HeaderAction::StartDownload;
+        }
+    });
+    action
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn render_header_and_banner(
     ui: &mut Ui,
@@ -57,82 +176,40 @@ pub fn render_header_and_banner(
     let threads = recommended_threads(hardware.physical_cores, profile);
 
     card_frame().show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("SONORA")
-                            .size(21.0)
-                            .strong()
-                            .color(TEXT_PRIMARY),
-                    );
-                    badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), TEXT_MUTED);
-                });
-                ui.label(
-                    RichText::new(t.app_subtitle())
-                        .size(11.5)
-                        .color(TEXT_MUTED),
+        let avail = ui.available_width();
+        if avail >= WIDE_LAYOUT_BREAKPOINT {
+            let right_w = 520.0_f32;
+            let left_w = (avail - right_w - 16.0).max(320.0);
+            ui.horizontal(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(left_w, 0.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        render_header_title(ui, t);
+                        ui.add_space(10.0);
+                        ui.horizontal_wrapped(|ui| {
+                            render_header_badges(ui, t, hardware);
+                        });
+                    },
                 );
-            });
-
-            ui.add_space(12.0);
-
-            let gpu_color = if hardware.recommended_backend.uses_gpu() {
-                ACCENT_EMERALD
-            } else {
-                ACCENT_BLUE
-            };
-            badge(ui, &t.backend_label(&hardware.recommended_backend), gpu_color);
-            badge(
-                ui,
-                &format!(
-                    "RAM: {} / {}",
-                    format_bytes(hardware.available_ram_mb * 1024 * 1024),
-                    format_bytes(hardware.total_ram_mb * 1024 * 1024)
-                ),
-                TEXT_MUTED,
-            );
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let mut selected_ui_lang = t.lang;
-                egui::ComboBox::from_id_salt("ui_lang_combo")
-                    .selected_text(selected_ui_lang.short_label())
-                    .width(74.0)
-                    .show_ui(ui, |ui| {
-                        for l in UiLanguage::ALL {
-                            if ui
-                                .selectable_value(&mut selected_ui_lang, *l, l.label())
-                                .changed()
-                            {
-                                action = HeaderAction::UiLanguageChanged(*l);
-                            }
-                        }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        action = render_header_controls(ui, t, profile, threads);
                     });
-                ui.label(RichText::new(t.ui_lang_label()).size(11.5).color(TEXT_MUTED));
-
-                if ui.button(t.libs_and_models_btn()).clicked() {
-                    action = HeaderAction::ToggleDepsWindow;
-                }
-                let mut selected_profile = profile;
-                egui::ComboBox::from_id_salt("resource_profile_combo")
-                    .selected_text(format!("{} • {} thr", t.resource_profile_label(profile), threads))
-                    .show_ui(ui, |ui| {
-                        for p in ResourceProfile::ALL {
-                            if ui
-                                .selectable_value(
-                                    &mut selected_profile,
-                                    *p,
-                                    t.resource_profile_label(*p),
-                                )
-                                .changed()
-                            {
-                                action = HeaderAction::ProfileChanged(*p);
-                            }
-                        }
-                    });
-                ui.label(RichText::new(t.resources_label()).size(12.0).color(TEXT_MUTED));
+                });
             });
-        });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
+                render_header_title(ui, t);
+                ui.add_space(4.0);
+                action = render_header_controls(ui, t, profile, threads);
+            });
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                render_header_badges(ui, t, hardware);
+            });
+        }
     });
 
     if !deps.all_ready() || downloading || last_download_error.is_some() {
@@ -189,34 +266,63 @@ pub fn render_header_and_banner(
                     .map(|m| format!("{} ({})", m.display_name(), m.approx_size_label()))
                     .collect::<Vec<_>>()
                     .join("  •  ");
-                ui.horizontal_wrapped(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new(t.missing_deps_title())
-                                .strong()
-                                .color(accent),
+                let avail = ui.available_width();
+                if avail >= WIDE_LAYOUT_BREAKPOINT {
+                    let btn_w = 365.0_f32;
+                    let text_w = (avail - btn_w - 16.0).max(280.0);
+                    ui.horizontal(|ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(text_w, 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_max_width(text_w);
+                                ui.label(
+                                    RichText::new(t.missing_deps_title())
+                                        .strong()
+                                        .color(accent),
+                                );
+                                ui.label(RichText::new(&summary).size(12.0).color(TEXT_PRIMARY));
+                                if let Some(err) = last_download_error {
+                                    ui.label(
+                                        RichText::new(format!("{} {}", t.last_error_prefix(), err))
+                                            .size(11.5)
+                                            .color(ACCENT_RED),
+                                    );
+                                }
+                            },
                         );
-                        ui.label(RichText::new(summary).size(12.0).color(TEXT_PRIMARY));
-                        if let Some(err) = last_download_error {
-                            ui.label(
-                                RichText::new(format!("{} {}", t.last_error_prefix(), err))
-                                    .size(11.5)
-                                    .color(ACCENT_RED),
-                            );
+                        ui.add_space(12.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                let btn_action = render_banner_buttons(ui, t);
+                                if !matches!(btn_action, HeaderAction::None) {
+                                    action = btn_action;
+                                }
+                            });
+                        });
+                    });
+                } else {
+                    ui.label(
+                        RichText::new(t.missing_deps_title())
+                            .strong()
+                            .color(accent),
+                    );
+                    ui.label(RichText::new(&summary).size(12.0).color(TEXT_PRIMARY));
+                    if let Some(err) = last_download_error {
+                        ui.label(
+                            RichText::new(format!("{} {}", t.last_error_prefix(), err))
+                                .size(11.5)
+                                .color(ACCENT_RED),
+                        );
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        let btn_action = render_banner_buttons(ui, t);
+                        if !matches!(btn_action, HeaderAction::None) {
+                            action = btn_action;
                         }
                     });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .button(RichText::new(t.download_now_btn()).strong())
-                            .clicked()
-                        {
-                            action = HeaderAction::StartDownload;
-                        }
-                        if ui.button(t.recheck_btn()).clicked() {
-                            action = HeaderAction::RefreshDeps;
-                        }
-                    });
-                });
+                }
             }
         });
     }
@@ -829,3 +935,100 @@ pub fn render_dependencies_window(
         });
     action
 }
+
+fn render_camara_logo_pill(ui: &mut Ui, logo: &egui::TextureHandle, max_height: f32) {
+    let size = logo.size_vec2();
+    let scale = (max_height / size.y.max(1.0)).min(1.0);
+    let draw_size = size * scale;
+    // Pill claro sutil para manter leitura nítida da fachada e do texto no tema escuro.
+    egui::Frame::new()
+        .fill(Color32::from_rgba_unmultiplied(235, 240, 248, 225))
+        .corner_radius(egui::CornerRadius::same(6))
+        .inner_margin(egui::Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.add(egui::Image::new((logo.id(), draw_size)));
+        });
+}
+
+/// Rodapé discreto com versão e logo institucional da Câmara Municipal de Itapeva.
+pub fn render_branding_footer(
+    ui: &mut Ui,
+    t: &UiText,
+    camara_logo: Option<&egui::TextureHandle>,
+) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(concat!("Sonora v", env!("CARGO_PKG_VERSION")))
+                .size(11.0)
+                .color(TEXT_MUTED),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(logo) = camara_logo {
+                render_camara_logo_pill(ui, logo, 30.0);
+                ui.add_space(6.0);
+            }
+            ui.label(
+                RichText::new(t.footer_institution_label())
+                    .size(11.0)
+                    .color(TEXT_MUTED),
+            );
+        });
+    });
+}
+
+/// Tela de carregamento exibida imediatamente enquanto hardware e dependências são verificados.
+pub fn render_startup_loader(
+    ui: &mut Ui,
+    t: &UiText,
+    app_icon: Option<&egui::TextureHandle>,
+    camara_logo: Option<&egui::TextureHandle>,
+) {
+    ui.vertical_centered(|ui| {
+        let avail_h = ui.available_height();
+        ui.add_space((avail_h * 0.24).max(40.0));
+
+        if let Some(icon) = app_icon {
+            ui.add(egui::Image::new((icon.id(), egui::vec2(72.0, 72.0))));
+            ui.add_space(12.0);
+        }
+
+        ui.horizontal(|ui| {
+            let group_w = 185.0;
+            ui.add_space(((ui.available_width() - group_w) * 0.5).max(0.0));
+            ui.label(
+                RichText::new("SONORA")
+                    .size(28.0)
+                    .strong()
+                    .color(TEXT_PRIMARY),
+            );
+            badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), TEXT_MUTED);
+        });
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(t.app_subtitle())
+                .size(13.0)
+                .color(TEXT_MUTED),
+        );
+
+        ui.add_space(22.0);
+        ui.add(egui::Spinner::new().size(28.0).color(ACCENT_BLUE));
+        ui.add_space(10.0);
+        ui.label(
+            RichText::new(t.startup_loading_message())
+                .size(13.0)
+                .color(TEXT_PRIMARY),
+        );
+
+        if let Some(logo) = camara_logo {
+            ui.add_space(34.0);
+            render_camara_logo_pill(ui, logo, 42.0);
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(t.footer_institution_label())
+                    .size(11.5)
+                    .color(TEXT_MUTED),
+            );
+        }
+    });
+}
+
