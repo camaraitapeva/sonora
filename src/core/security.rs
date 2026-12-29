@@ -1,14 +1,25 @@
+use crate::core::report::TranscriptionReport;
+use crate::core::types::TranscriptSegment;
+use chrono::Utc;
 use reqwest::Url;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use thiserror::Error;
+use zeroize::Zeroize;
 
 /// Limites máximos de leitura de arquivos JSON para prevenir DoS por exaustão de memória (ASVS V5/V12).
 pub const MAX_SETTINGS_JSON_BYTES: u64 = 1024 * 1024; // 1 MB
 pub const MAX_PRESETS_JSON_BYTES: u64 = 5 * 1024 * 1024; // 5 MB
 pub const MAX_TRANSCRIPT_JSON_BYTES: u64 = 50 * 1024 * 1024; // 50 MB
+/// Tamanho máximo do log local de auditoria antes de rotacionar para `.1` (DASVS V9 / DA10).
+pub const MAX_SECURITY_LOG_BYTES: u64 = 2 * 1024 * 1024; // 2 MB
+
+static CONFIDENTIAL_LOGGING: AtomicBool = AtomicBool::new(false);
 
 /// Domínios oficiais autorizados para downloads e redirects automáticos (ASVS V9/V14).
 const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
@@ -39,6 +50,8 @@ pub enum SecurityError {
     UntrustedHost(String),
     #[error("Falha de verificação de integridade SHA-256 (esperado {expected}, obtido {actual}).")]
     HashMismatch { expected: String, actual: String },
+    #[error("Executável ou biblioteca local inseguro bloqueado: {0}")]
+    UnsafeExecutable(String),
     #[error("Erro de E/S na verificação de segurança: {0}")]
     Io(#[from] io::Error),
 }
@@ -194,6 +207,277 @@ impl Drop for TempDirGuard {
     }
 }
 
+/// Remove o diretório de trabalho atual (CWD) da ordem de busca de DLLs no Windows,
+/// mitigando ataques de DLL Hijacking / Planting (TCASVS V2 · DASVS V11 · DA6).
+pub fn harden_process_environment() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::LibraryLoader::{
+            SetDefaultDllDirectories, SetDllDirectoryW, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+        };
+        let empty_dir: [u16; 1] = [0];
+        // SAFETY: APIs Win32 sem estado compartilhado de Rust; ponteiro nulo-terminado válido na stack.
+        unsafe {
+            SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+            SetDllDirectoryW(empty_dir.as_ptr());
+        }
+    }
+}
+
+/// Verifica que um executável ou biblioteca local é um arquivo regular (não symlink) e,
+/// no Unix, não é gravável por grupo ou outros usuários (DASVS V10/V11 · DA5/DA6).
+pub fn verify_local_executable_safety(path: &Path) -> Result<(), SecurityError> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        return Err(SecurityError::UnsafeExecutable(format!(
+            "Symlink não permitido para executável/biblioteca: {}",
+            path.display()
+        )));
+    }
+    if !meta.file_type().is_file() {
+        return Err(SecurityError::UnsafeExecutable(format!(
+            "Caminho não é arquivo regular: {}",
+            path.display()
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = meta.permissions().mode();
+        if mode & 0o022 != 0 {
+            return Err(SecurityError::UnsafeExecutable(format!(
+                "Permissões inseguras ({:o}, gravável por grupo/outros): {}",
+                mode & 0o777,
+                path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Manifesto local de integridade SHA-256 dos binários, bibliotecas e modelos gerenciados pelo Sonora.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct IntegrityManifest {
+    pub entries: BTreeMap<String, String>,
+}
+
+impl IntegrityManifest {
+    pub fn load(path: &Path) -> Self {
+        read_to_string_limited(path, MAX_SETTINGS_JSON_BYTES)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_atomic(&self, path: &Path) -> io::Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+            restrict_dir_permissions(parent);
+        }
+        let tmp = path.with_extension("json.tmp");
+        let payload = serde_json::to_string_pretty(self)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        fs::write(&tmp, payload)?;
+        restrict_file_permissions(&tmp);
+        fs::rename(tmp, path)?;
+        restrict_file_permissions(path);
+        Ok(())
+    }
+
+    pub fn record(&mut self, file_path: &Path) -> Result<String, SecurityError> {
+        let key = manifest_key(file_path);
+        let hash = compute_file_sha256(file_path)?;
+        self.entries.insert(key, hash.clone());
+        Ok(hash)
+    }
+
+    /// Retorna `Ok(Some(hash))` se o arquivo constar no manifesto e bater; `Ok(None)` se não registrado.
+    pub fn verify(&self, file_path: &Path) -> Result<Option<String>, SecurityError> {
+        let key = manifest_key(file_path);
+        let Some(expected) = self.entries.get(&key) else {
+            return Ok(None);
+        };
+        verify_file_sha256(file_path, expected)?;
+        Ok(Some(expected.clone()))
+    }
+}
+
+fn manifest_key(path: &Path) -> String {
+    fs::canonicalize(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .to_string()
+}
+
+/// Ponto único de validação de executável/biblioteca gerenciada pelo Sonora:
+/// valida permissões/symlink e confere o SHA-256 registrado no manifesto local.
+pub fn verify_managed_binary(
+    data_root: &Path,
+    manifest_path: &Path,
+    target: &Path,
+) -> Result<(), SecurityError> {
+    if let Err(err) = verify_local_executable_safety(target) {
+        log_security_event(
+            data_root,
+            "unsafe_executable_blocked",
+            SecuritySeverity::Critical,
+            &err.to_string(),
+        );
+        return Err(err);
+    }
+    let manifest = IntegrityManifest::load(manifest_path);
+    if let Err(err) = manifest.verify(target) {
+        log_security_event(
+            data_root,
+            "integrity_violation",
+            SecuritySeverity::Critical,
+            &format!("{}: {}", target.display(), err),
+        );
+        return Err(err);
+    }
+    Ok(())
+}
+
+/// Registra (ou atualiza) o SHA-256 de um arquivo recém-instalado no manifesto local e audita.
+pub fn record_managed_artifact(data_root: &Path, manifest_path: &Path, target: &Path) {
+    if !target.is_file() {
+        return;
+    }
+    let mut manifest = IntegrityManifest::load(manifest_path);
+    if let Ok(hash) = manifest.record(target) {
+        let _ = manifest.save_atomic(manifest_path);
+        let short = &hash[..hash.len().min(12)];
+        let name = target
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("artifact");
+        log_security_event(
+            data_root,
+            "dependency_verified",
+            SecuritySeverity::Info,
+            &format!("{} sha256={}...", name, short),
+        );
+    }
+}
+
+/// Sobrescreve texto e rótulo de orador de um segmento em memória (TCASVS V3 · DASVS V4 · DA3).
+pub fn zeroize_segment(seg: &mut TranscriptSegment) {
+    seg.text.zeroize();
+    if let Some(sp) = seg.speaker.as_mut() {
+        sp.zeroize();
+    }
+    seg.speaker = None;
+}
+
+/// Zera todos os segmentos em memória e esvazia o vetor.
+pub fn zeroize_segments(segments: &mut Vec<TranscriptSegment>) {
+    for seg in segments.iter_mut() {
+        zeroize_segment(seg);
+    }
+    segments.clear();
+}
+
+/// Zera campos textuais e caminhos potencialmente sensíveis de um relatório em memória.
+pub fn zeroize_report(report: &mut TranscriptionReport) {
+    report.source_file.zeroize();
+    for path in &mut report.output_files {
+        let owned = std::mem::take(path);
+        let mut bytes = owned.into_os_string().into_encoded_bytes();
+        bytes.zeroize();
+    }
+    report.output_files.clear();
+}
+
+/// Severidade dos eventos gravados em `security.log` (DASVS V9 · DA10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SecuritySeverity {
+    Info,
+    Warning,
+    Critical,
+}
+
+#[derive(Debug, Serialize)]
+struct SecurityLogEntry {
+    ts: String,
+    severity: SecuritySeverity,
+    event: String,
+    detail: String,
+}
+
+/// Ativa ou desativa a redação automática de detalhes sensíveis no `security.log`.
+pub fn set_confidential_logging(enabled: bool) {
+    CONFIDENTIAL_LOGGING.store(enabled, Ordering::Relaxed);
+}
+
+fn sanitize_log_field(raw: &str) -> String {
+    raw.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .chars()
+        .take(512)
+        .collect()
+}
+
+/// Registra um evento sanitizado em `<data_root>/config/security.log`.
+pub fn log_security_event(
+    data_root: &Path,
+    event: &str,
+    severity: SecuritySeverity,
+    detail: &str,
+) {
+    let log_path = data_root.join("config").join("security.log");
+    let redact = CONFIDENTIAL_LOGGING.load(Ordering::Relaxed);
+    log_security_event_to_with_limit(
+        &log_path,
+        event,
+        severity,
+        detail,
+        redact,
+        MAX_SECURITY_LOG_BYTES,
+    );
+}
+
+/// Grava entrada JSONL sanitizada em `log_path` com rotação automática e permissão `0600`.
+pub fn log_security_event_to_with_limit(
+    log_path: &Path,
+    event: &str,
+    severity: SecuritySeverity,
+    detail: &str,
+    redact_detail: bool,
+    max_bytes: u64,
+) {
+    if let Some(parent) = log_path.parent() {
+        let _ = fs::create_dir_all(parent);
+        restrict_dir_permissions(parent);
+    }
+    if let Ok(meta) = fs::metadata(log_path) {
+        if meta.len() >= max_bytes {
+            let rotated = log_path.with_extension("log.1");
+            let _ = fs::rename(log_path, rotated);
+        }
+    }
+    let clean_event = sanitize_log_field(event);
+    let clean_detail = if redact_detail {
+        "[REDACTED]".to_string()
+    } else {
+        sanitize_log_field(detail)
+    };
+    let entry = SecurityLogEntry {
+        ts: Utc::now().to_rfc3339(),
+        severity,
+        event: clean_event,
+        detail: clean_detail,
+    };
+    let Ok(line) = serde_json::to_string(&entry) else {
+        return;
+    };
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log_path) {
+        let _ = writeln!(file, "{}", line);
+        restrict_file_permissions(log_path);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,4 +562,159 @@ mod tests {
         }
         assert!(!work.exists());
     }
+
+    #[test]
+    fn verify_local_executable_safety_rejects_symlinks_and_world_writable_unix() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("tool");
+        fs::write(&bin, b"binary").unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(verify_local_executable_safety(&bin).is_ok());
+
+            fs::set_permissions(&bin, fs::Permissions::from_mode(0o777)).unwrap();
+            assert!(matches!(
+                verify_local_executable_safety(&bin),
+                Err(SecurityError::UnsafeExecutable(_))
+            ));
+
+            fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+            assert!(verify_local_executable_safety(&bin).is_ok());
+
+            let link = dir.path().join("tool_link");
+            std::os::unix::fs::symlink(&bin, &link).unwrap();
+            assert!(matches!(
+                verify_local_executable_safety(&link),
+                Err(SecurityError::UnsafeExecutable(_))
+            ));
+        }
+
+        #[cfg(not(unix))]
+        assert!(verify_local_executable_safety(&bin).is_ok());
+    }
+
+    #[test]
+    fn integrity_manifest_records_verifies_and_detects_tampering() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest_path = dir.path().join("integrity_manifest.json");
+        let bin = dir.path().join("libonnxruntime.so");
+        fs::write(&bin, b"original-runtime-bytes").unwrap();
+
+        let mut manifest = IntegrityManifest::load(&manifest_path);
+        assert!(manifest.verify(&bin).unwrap().is_none());
+
+        let hash = manifest.record(&bin).unwrap();
+        manifest.save_atomic(&manifest_path).unwrap();
+
+        let reloaded = IntegrityManifest::load(&manifest_path);
+        assert_eq!(reloaded.verify(&bin).unwrap().as_deref(), Some(hash.as_str()));
+
+        // Adultera 1 byte
+        fs::write(&bin, b"original-runtime-byteX").unwrap();
+        assert!(matches!(
+            reloaded.verify(&bin),
+            Err(SecurityError::HashMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn zeroize_helpers_clear_sensitive_segment_and_report_buffers() {
+        use crate::core::report::{ReportInput, TranscriptionReport};
+        use crate::core::types::{ComputeBackend, Language, ResourceProfile, TranscriptSegment, WhisperModel};
+
+        let mut segments = vec![TranscriptSegment {
+            start_ms: 0,
+            end_ms: 5000,
+            text: "Deliberação em sessão secreta.".to_string(),
+            speaker: Some("Vereador X".to_string()),
+        }];
+        zeroize_segments(&mut segments);
+        assert!(segments.is_empty());
+
+        let mut report = TranscriptionReport::build(ReportInput {
+            source_file: "sessao_secreta_09.mp4".to_string(),
+            source_size_bytes: 1024,
+            audio_duration_secs: 60.0,
+            extract_time_secs: 1.0,
+            transcribe_time_secs: 5.0,
+            diarize_time_secs: 0.0,
+            backend: ComputeBackend::Cpu,
+            resource_profile: ResourceProfile::Balanced,
+            threads_used: 2,
+            model: WhisperModel::Small,
+            language: Language::PtBr,
+            diarization_enabled: false,
+            resumed_from_checkpoint: false,
+            segments: &[],
+            output_files: vec![dir_placeholder_path()],
+        });
+        zeroize_report(&mut report);
+        assert!(report.source_file.is_empty());
+        assert!(report.output_files.is_empty());
+    }
+
+    fn dir_placeholder_path() -> PathBuf {
+        PathBuf::from("/cofre/sessao_secreta.txt")
+    }
+
+    #[test]
+    fn security_log_writes_sanitized_jsonl_redacts_and_rotates() {
+        let dir = tempfile::tempdir().unwrap();
+        let log_path = dir.path().join("security.log");
+
+        log_security_event_to_with_limit(
+            &log_path,
+            "download_blocked",
+            SecuritySeverity::Warning,
+            "url=http://evil\n{\"forged\":true}",
+            false,
+            10_000,
+        );
+        log_security_event_to_with_limit(
+            &log_path,
+            "pipeline_start",
+            SecuritySeverity::Info,
+            "arquivo=/sigiloso/sessao_secreta.mp4",
+            true,
+            10_000,
+        );
+
+        let raw = fs::read_to_string(&log_path).unwrap();
+        let lines: Vec<&str> = raw.lines().collect();
+        assert_eq!(lines.len(), 2);
+
+        let first: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(first["event"], "download_blocked");
+        assert_eq!(first["severity"], "warning");
+        assert!(!first["detail"].as_str().unwrap().contains('\n'));
+
+        let second: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
+        assert_eq!(second["detail"], "[REDACTED]");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&log_path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        // Força rotação com limite pequeno
+        log_security_event_to_with_limit(
+            &log_path,
+            "after_rotate",
+            SecuritySeverity::Info,
+            "ok",
+            false,
+            10,
+        );
+        let rotated = dir.path().join("security.log.1");
+        assert!(rotated.exists());
+        let new_raw = fs::read_to_string(&log_path).unwrap();
+        assert_eq!(new_raw.lines().count(), 1);
+        assert!(new_raw.contains("after_rotate"));
+    }
 }
+
