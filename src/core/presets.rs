@@ -38,40 +38,126 @@ impl Default for PresetStore {
     }
 }
 
+fn default_preset(id: &str, name: &str, description: &str, prompt_text: &str) -> GlossaryPreset {
+    GlossaryPreset {
+        id: id.to_string(),
+        name: name.to_string(),
+        description: description.to_string(),
+        prompt_text: prompt_text.to_string(),
+        default_language: Language::PtBr,
+    }
+}
+
 impl PresetStore {
+    /// 10 presets oficiais da Câmara Municipal de Itapeva (RI Art. 35, Arts. 78–99, Arts. 215–234 e LOM).
+    /// Cada prompt é mantido enxuto (< 224 tokens) para evitar truncamento pelo Whisper.
     pub fn with_defaults() -> Self {
         Self {
             presets: vec![
-                GlossaryPreset {
-                    id: "sessao-ordinaria".to_string(),
-                    name: "Sessão Ordinária (Padrão)".to_string(),
-                    description: "Termos regimentais comuns em sessões plenárias.".to_string(),
-                    prompt_text: "Sessão ordinária, expediente, ordem do dia, quórum, \
-                        requerimento, indicação, projeto de lei, emenda substitutiva, \
-                        vista regimental, votação nominal, pela ordem, questão de ordem, \
-                        senhor presidente, nobres parlamentares, apartes."
-                        .to_string(),
-                    default_language: Language::PtBr,
-                },
-                GlossaryPreset {
-                    id: "reuniao-comissao".to_string(),
-                    name: "Reunião de Comissão".to_string(),
-                    description: "Vocabulário típico de comissões permanentes e audiências."
-                        .to_string(),
-                    prompt_text: "Reunião de comissão, parecer, relator, relatoria, \
-                        voto em separado, pauta, audiência pública, admissibilidade, \
-                        constitucionalidade, diligência, encaminhamento, presidente da comissão."
-                        .to_string(),
-                    default_language: Language::PtBr,
-                },
+                default_preset(
+                    "itapeva-sessao-ordinaria",
+                    "Sessão Ordinária — Itapeva",
+                    "Fases e termos regimentais de sessões ordinárias (RI Arts. 78–94).",
+                    "Câmara Municipal de Itapeva, Palácio Vereador Euclides Modenezi, sessão ordinária, \
+                     Expediente, Tribuna do Povo, Tema Livre, Ordem do Dia, Explicação Pessoal, \
+                     quórum, questão de ordem, pela ordem, aparte, votação simbólica, nominal, eletrônica, \
+                     sobrestamento, autógrafo, LOM, Guarizinho, Vila Ophélia.",
+                ),
+                default_preset(
+                    "itapeva-sessao-especial",
+                    "Sessão Extraordinária / Solene / Participação Popular",
+                    "Sessões extraordinárias, solenes, itinerantes e Parlamento Jovem (RI Arts. 95–99, 215–234).",
+                    "Câmara Municipal de Itapeva, sessão extraordinária, sessão solene, participação popular, \
+                     sessão itinerante, Parlamento Jovem, Comenda Antônio Furquim Pedroso da Ordem e do Mérito \
+                     de Itapeva, Título de Cidadão Honorário, Decreto Legislativo, Voto de Louvor, Voto de Pesar.",
+                ),
+                default_preset(
+                    "itapeva-cei-processante",
+                    "CEI / Comissão Processante",
+                    "Comissões Especiais de Inquérito e processos político-administrativos (RI Arts. 57, 67–68).",
+                    "Itapeva, Comissão Especial de Inquérito, CEI, Comissão Processante, oitiva, depoimento, \
+                     diligência, intimação, defesa prévia, parecer circunstanciado, decoro parlamentar, \
+                     relator, infração político-administrativa, Ministério Público.",
+                ),
+                default_preset(
+                    "itapeva-comissao-1-ljr",
+                    "Comissão I — Legislação, Justiça, Redação e Leg. Participativa",
+                    "Comissão Permanente I (RI Art. 35, I e Art. 54, I).",
+                    "Comissão de Legislação, Justiça, Redação e Legislação Participativa, Itapeva, LOM, \
+                     constitucionalidade, técnica legislativa, parecer, relator, emenda substitutiva, \
+                     subemenda, redação final, veto, Urgência Especial, Regime Extraordinário, iniciativa popular.",
+                ),
+                default_preset(
+                    "itapeva-comissao-2-efeo",
+                    "Comissão II — Economia, Fiscalização e Execução Orçamentária",
+                    "Comissão Permanente II (RI Art. 35, II e Art. 54, II).",
+                    "Comissão de Economia, Fiscalização e Execução Orçamentária, Itapeva, PPA, LDO, LOA, \
+                     Lei de Responsabilidade Fiscal, LRF, audiência bimestral, quadrimestral, Tribunal de Contas \
+                     do Estado, TCE, emendas impositivas, duodécimo, receita corrente líquida, créditos suplementares.",
+                ),
+                default_preset(
+                    "itapeva-comissao-3-obras",
+                    "Comissão III — Obras, Serviços Públicos e Desenv. Urbano",
+                    "Comissão Permanente III (RI Art. 35, III; Res. 06/2025) + topônimos urbanos raros.",
+                    "Comissão de Obras, Serviços Públicos, Atividades Privadas e Desenvolvimento Urbano, \
+                     Itapeva, Plano Diretor, zoneamento, habitação, regularização fundiária, terras devolutas, \
+                     Vila Ophélia, Ouroville, Cimentolândia, Danilo Lucano Gimenez, Emílio de La Rua, Pilão d'Água.",
+                ),
+                default_preset(
+                    "itapeva-comissao-4-ecte",
+                    "Comissão IV — Educação, Cultura, Turismo e Esporte",
+                    "Comissão Permanente IV (RI Art. 35, IV e Art. 54, IV).",
+                    "Comissão de Educação, Cultura, Turismo e Esporte, Itapeva, itapevense, \
+                     Fundação Cultural Cícero Marques, Praça Furquim Pedroso, Camelódromo, \
+                     patrimônio histórico, tombamento, APM, Parlamento Jovem, calendário cultural.",
+                ),
+                default_preset(
+                    "itapeva-comissao-5-sasdh",
+                    "Comissão V — Saúde, Assistência Social e Direitos Humanos",
+                    "Comissão Permanente V (RI Art. 35, V e Art. 54, V).",
+                    "Comissão de Saúde, Assistência Social e Direitos Humanos, Itapeva, SUS, \
+                     Vigilância Sanitária, epidemiológica, Conselho Municipal de Saúde, \
+                     saneamento básico, seguridade social, prioridade absoluta, pessoa com deficiência.",
+                ),
+                default_preset(
+                    "itapeva-comissao-6-aa",
+                    "Comissão VI — Agricultura e Abastecimento",
+                    "Comissão Permanente VI (RI Art. 35, VI) + distrito e localidades rurais raras.",
+                    "Comissão de Agricultura e Abastecimento, Itapeva, Conselho Agrícola Municipal, \
+                     hortifrutigranjeiros, cooperativas, Guarizinho, Alto do Brancal, Avencal, Capoeirão, \
+                     Caputera, Cercadinho, Pacova, Pirituba, Saltinho do Coqueiral, Sambra, Taipinha.",
+                ),
+                default_preset(
+                    "itapeva-comissao-7-ddpa",
+                    "Comissão VII — Direitos Difusos, Coletivos e Proteção Animal",
+                    "Comissão Permanente VII (RI Art. 35, VII e Art. 54, VII).",
+                    "Comissão de Direitos Difusos e Coletivos e Proteção Animal, Itapeva, \
+                     Mata do Carmo, Recanto Pilão d'Água, Canyon do Itanguá, Rio Taquari, \
+                     CETESB, COMDEC, JARI, Defesa do Consumidor, matas ciliares, bem-estar animal.",
+                ),
             ],
         }
+    }
+
+    /// Adiciona presets oficiais faltantes sem sobrescrever nem remover edições do usuário.
+    pub fn merge_missing_defaults(&mut self) -> usize {
+        let mut added = 0usize;
+        for def in Self::with_defaults().presets {
+            if !self.presets.iter().any(|p| p.id == def.id) {
+                self.presets.push(def);
+                added += 1;
+            }
+        }
+        added
     }
 
     pub fn load_or_create(path: &Path) -> Result<Self, PresetError> {
         if path.exists() {
             let content = fs::read_to_string(path)?;
-            let store: PresetStore = serde_json::from_str(&content)?;
+            let mut store: PresetStore = serde_json::from_str(&content)?;
+            if store.merge_missing_defaults() > 0 {
+                let _ = store.save(path);
+            }
             return Ok(store);
         }
         let store = Self::with_defaults();
@@ -186,17 +272,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_presets_include_legislative_templates() {
+    fn default_presets_include_all_ten_itapeva_official_templates() {
         let store = PresetStore::with_defaults();
-        assert!(store.presets.len() >= 2);
+        assert_eq!(store.presets.len(), 10);
+        for num in ["I —", "II —", "III —", "IV —", "V —", "VI —", "VII —"] {
+            assert!(
+                store.presets.iter().any(|p| p.name.contains(num)),
+                "Falta comissão {}",
+                num
+            );
+        }
         assert!(store
             .presets
             .iter()
-            .any(|p| p.name.contains("Sessão Ordinária")));
+            .any(|p| p.prompt_text.contains("Guarizinho")));
         assert!(store
             .presets
             .iter()
-            .any(|p| p.name.contains("Comissão")));
+            .any(|p| p.prompt_text.contains("Vila Ophélia")));
+        // Mantém cada prompt bem abaixo do limite de 224 tokens do Whisper.
+        for p in &store.presets {
+            assert!(
+                p.prompt_text.len() <= 550,
+                "Prompt longo demais em {}: {} bytes",
+                p.id,
+                p.prompt_text.len()
+            );
+        }
+    }
+
+    #[test]
+    fn merge_missing_defaults_is_non_destructive_and_idempotent() {
+        let mut store = PresetStore {
+            presets: vec![default_preset(
+                "itapeva-sessao-ordinaria",
+                "Minha Sessão Custom",
+                "Editada pelo usuário",
+                "Vereador Customizado",
+            )],
+        };
+        let added = store.merge_missing_defaults();
+        assert_eq!(added, 9);
+        assert_eq!(store.presets.len(), 10);
+        assert_eq!(
+            store.find("itapeva-sessao-ordinaria").unwrap().name,
+            "Minha Sessão Custom"
+        );
+        assert_eq!(store.merge_missing_defaults(), 0);
     }
 
     #[test]
