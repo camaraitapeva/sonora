@@ -7,6 +7,13 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.1.1] - 2026-12-29
+
+### Alterado
+- **Licença:** substituição da licença dupla `MIT OR Apache-2.0` pela **PolyForm Noncommercial License 1.0.0** ([LICENSE.md](LICENSE.md)), permitindo uso e modificação para fins não comerciais (incluindo órgãos públicos) e proibindo venda ou exploração comercial sem autorização.
+- **Titularidade:** `Required Notice` atualizado para **Câmara Municipal de Itapeva (`@camaraitapeva`) e Thiago Lima (`@camaraitapevatl`)**.
+- **Documentação:** `README.md` e `Cargo.toml` (`license-file = "LICENSE.md"`) atualizados para refletir a nova licença e a versão `v0.1.1`.
+
 ## [0.1.0] - 2026-12-29
 
 ### Adicionado
