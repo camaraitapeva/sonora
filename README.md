@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/sonora.png" alt="Ícone do Sonora" width="112" />
+</p>
+
 # Sonora
 
 Transcritor desktop nativo multiplataforma (**Windows** e **Linux**) em **Rust (`egui` / `eframe`)** para reuniões de comissão e sessões ordinárias, com processamento **100% local**, aceleração por GPU (**CUDA** / **Vulkan**) ou **CPU**, e foco em privacidade e segurança.
@@ -43,6 +47,19 @@ chmod +x sonora-linux-x64
 Get-FileHash .\sonora-windows-x64.exe -Algorithm SHA256
 ```
 Compare o hash exibido com a linha correspondente em `SHA256SUMS.txt`.
+
+### Aviso do Windows SmartScreen
+
+O Windows Defender SmartScreen pode exibir *"O Windows protegeu o computador"* em executáveis novos baixados da internet que ainda não possuem **assinatura digital Authenticode** de uma Autoridade Certificadora comercial (ou reputação acumulada junto à Microsoft). Isso **não** significa que o arquivo contenha vírus.
+
+1. **Valide primeiro** que o arquivo foi baixado desta página oficial e que o hash **SHA-256** confere com `SHA256SUMS.txt`.
+2. **Para executar no Windows:** clique em **Mais informações → Executar assim mesmo**, ou remova a marca de download da internet via PowerShell:
+   ```powershell
+   Unblock-File .\sonora-windows-x64.exe
+   ```
+3. **Para eliminar o aviso definitivamente:**
+   - **Assinatura automática no GitHub Actions:** configure os secrets `WINDOWS_CERT_PFX_BASE64` (certificado Code Signing `.pfx` em Base64) e `WINDOWS_CERT_PASSWORD` em *Settings → Secrets and variables → Actions* — o workflow assinará automaticamente o `.exe` com `signtool` e timestamp DigiCert.
+   - **Alternativas:** utilizar *Azure Trusted Signing*, instalar um certificado interno via GPO/AD nas estações da Câmara Municipal, ou submeter o executável para análise em [Microsoft Security Intelligence](https://www.microsoft.com/en-us/wdsi/filesubmission).
 
 ---
 
