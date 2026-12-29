@@ -1,4 +1,5 @@
 use crate::core::hardware::configure_low_priority;
+use crate::core::security::safe_cli_path;
 use crate::core::types::{AudioChunk, AudioMetadata};
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
@@ -124,7 +125,7 @@ pub fn probe_media(ffprobe_path: &Path, input: &Path) -> Result<AudioMetadata, A
         "-of",
         "json",
     ])
-    .arg(input);
+    .arg(safe_cli_path(input));
     configure_low_priority(&mut cmd);
 
     let out = cmd.output().map_err(|e| AudioError::CommandFailed {
@@ -195,7 +196,7 @@ where
 
     let mut cmd = Command::new(ffmpeg_path);
     cmd.args(["-y", "-i"])
-        .arg(input)
+        .arg(safe_cli_path(input))
         .args([
             "-vn",
             "-ac",
@@ -210,7 +211,7 @@ where
             "pipe:1",
             "-nostats",
         ])
-        .arg(output_wav)
+        .arg(safe_cli_path(output_wav))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     configure_low_priority(&mut cmd);
@@ -301,9 +302,9 @@ pub fn split_wav_into_chunks(
 
         let mut cmd = Command::new(ffmpeg_path);
         cmd.args(["-y", "-ss", &start_arg, "-t", &dur_arg, "-i"])
-            .arg(wav_path)
+            .arg(safe_cli_path(wav_path))
             .args(["-c", "copy"])
-            .arg(&target)
+            .arg(safe_cli_path(&target))
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
         configure_low_priority(&mut cmd);
@@ -338,7 +339,7 @@ fn detect_silences(
     }
     let mut cmd = Command::new(ffmpeg_path);
     cmd.args(["-i"])
-        .arg(wav_path)
+        .arg(safe_cli_path(wav_path))
         .args([
             "-af",
             "silencedetect=noise=-35dB:d=0.8",

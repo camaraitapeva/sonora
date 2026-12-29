@@ -1,4 +1,5 @@
 use crate::core::hardware::configure_low_priority;
+use crate::core::security::{read_to_string_limited, safe_cli_path, MAX_TRANSCRIPT_JSON_BYTES};
 use crate::core::types::{Language, TranscriptSegment};
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
@@ -32,16 +33,16 @@ pub fn build_whisper_args(
 ) -> Vec<String> {
     let mut args = vec![
         "-m".to_string(),
-        model_path.to_string_lossy().to_string(),
+        safe_cli_path(model_path).to_string_lossy().to_string(),
         "-f".to_string(),
-        audio_path.to_string_lossy().to_string(),
+        safe_cli_path(audio_path).to_string_lossy().to_string(),
         "-l".to_string(),
         language.whisper_code().to_string(),
         "-t".to_string(),
         threads.max(1).to_string(),
         "-oj".to_string(),
         "-of".to_string(),
-        output_prefix.to_string_lossy().to_string(),
+        safe_cli_path(output_prefix).to_string_lossy().to_string(),
         "--print-progress".to_string(),
     ];
     let trimmed_prompt = glossary_prompt.trim();
@@ -188,7 +189,7 @@ where
         return Err(WhisperError::ProcessFailed(last_err_lines.join(" | ")));
     }
 
-    let raw_json = fs::read_to_string(&json_path)?;
+    let raw_json = read_to_string_limited(&json_path, MAX_TRANSCRIPT_JSON_BYTES)?;
     let _ = fs::remove_file(&json_path);
     let segments = parse_whisper_json_segments(&raw_json, req.chunk_offset_ms)?;
     on_progress(1.0);

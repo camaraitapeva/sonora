@@ -153,7 +153,10 @@ impl PresetStore {
 
     pub fn load_or_create(path: &Path) -> Result<Self, PresetError> {
         if path.exists() {
-            let content = fs::read_to_string(path)?;
+            let content = crate::core::security::read_to_string_limited(
+                path,
+                crate::core::security::MAX_PRESETS_JSON_BYTES,
+            )?;
             let mut store: PresetStore = serde_json::from_str(&content)?;
             if store.merge_missing_defaults() > 0 {
                 let _ = store.save(path);
@@ -172,6 +175,7 @@ impl PresetStore {
         let json = serde_json::to_string_pretty(self)?;
         let tmp = path.with_extension("json.tmp");
         fs::write(&tmp, json)?;
+        crate::core::security::restrict_file_permissions(&tmp);
         fs::rename(tmp, path)?;
         Ok(())
     }

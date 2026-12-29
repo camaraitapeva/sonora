@@ -1,3 +1,6 @@
+use crate::core::security::{
+    read_to_string_limited, restrict_file_permissions, MAX_SETTINGS_JSON_BYTES,
+};
 use crate::core::types::{Language, ResourceProfile, WhisperModel};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -55,6 +58,7 @@ pub struct AppSettings {
     pub transcription_language: Language,
     pub diarization_enabled: bool,
     pub resume_checkpoints: bool,
+    pub confidential_mode: bool,
     pub mark_legislative_phases: bool,
     pub normalize_itapeva_toponyms: bool,
     pub selected_preset_id: Option<String>,
@@ -69,6 +73,7 @@ impl Default for AppSettings {
             transcription_language: Language::PtBr,
             diarization_enabled: false,
             resume_checkpoints: true,
+            confidential_mode: false,
             mark_legislative_phases: false,
             normalize_itapeva_toponyms: false,
             selected_preset_id: None,
@@ -77,15 +82,15 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
-    /// Carrega `settings.json` ou retorna padrões seguros se ausente/corrompido.
+    /// Carrega `settings.json` ou retorna padrões seguros se ausente/corrompido/acima do limite.
     pub fn load_or_default(path: &Path) -> Self {
-        let Ok(raw) = fs::read_to_string(path) else {
+        let Ok(raw) = read_to_string_limited(path, MAX_SETTINGS_JSON_BYTES) else {
             return Self::default();
         };
         serde_json::from_str(&raw).unwrap_or_default()
     }
 
-    /// Grava `settings.json` de forma atômica via arquivo temporário + rename.
+    /// Grava `settings.json` de forma atômica via arquivo temporário + rename com permissão 0600.
     pub fn save_atomic(&self, path: &Path) -> Result<(), SettingsError> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -93,6 +98,7 @@ impl AppSettings {
         let json = serde_json::to_string_pretty(self)?;
         let tmp = path.with_extension("json.tmp");
         fs::write(&tmp, json)?;
+        restrict_file_permissions(&tmp);
         fs::rename(tmp, path)?;
         Ok(())
     }
@@ -116,6 +122,7 @@ mod tests {
             transcription_language: Language::Es,
             diarization_enabled: true,
             resume_checkpoints: false,
+            confidential_mode: true,
             mark_legislative_phases: true,
             normalize_itapeva_toponyms: true,
             selected_preset_id: Some("itapeva-sessao-ordinaria".to_string()),

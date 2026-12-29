@@ -42,6 +42,7 @@ pub struct SonoraApp {
     output_config: OutputConfig,
     diarization_enabled: bool,
     resume_checkpoints: bool,
+    confidential_mode: bool,
 
     preset_store: PresetStore,
     preset_editor: PresetEditorState,
@@ -126,6 +127,7 @@ impl SonoraApp {
             output_config,
             diarization_enabled: settings.diarization_enabled,
             resume_checkpoints: settings.resume_checkpoints,
+            confidential_mode: settings.confidential_mode,
             preset_store,
             preset_editor,
             deps_report,
@@ -152,6 +154,7 @@ impl SonoraApp {
             transcription_language: self.language,
             diarization_enabled: self.diarization_enabled,
             resume_checkpoints: self.resume_checkpoints,
+            confidential_mode: self.confidential_mode,
             mark_legislative_phases: self.output_config.mark_legislative_phases,
             normalize_itapeva_toponyms: self.output_config.normalize_itapeva_toponyms,
             selected_preset_id: self.preset_editor.selected_preset_id.clone(),
@@ -290,6 +293,7 @@ impl SonoraApp {
             glossary_prompt: self.preset_editor.prompt_text.clone(),
             diarization_enabled: self.diarization_enabled,
             resume_checkpoints: self.resume_checkpoints,
+            confidential_mode: self.confidential_mode,
             output_config: self.output_config.normalized(),
         };
 
@@ -582,6 +586,7 @@ impl eframe::App for SonoraApp {
                     &mut self.output_config,
                     &mut self.diarization_enabled,
                     &mut self.resume_checkpoints,
+                    &mut self.confidential_mode,
                     &self.preset_store,
                     &mut self.preset_editor,
                     self.running_batch,
@@ -632,12 +637,16 @@ fn is_supported_media(path: &Path) -> bool {
 }
 
 fn open_in_file_manager(dir: &Path) {
+    if !dir.is_dir() {
+        return;
+    }
+    let safe_dir = crate::core::security::safe_cli_path(dir);
     #[cfg(target_os = "windows")]
-    let _ = Command::new("explorer").arg(dir).spawn();
+    let _ = Command::new("explorer").arg(&safe_dir).spawn();
     #[cfg(target_os = "linux")]
-    let _ = Command::new("xdg-open").arg(dir).spawn();
+    let _ = Command::new("xdg-open").arg(&safe_dir).spawn();
     #[cfg(target_os = "macos")]
-    let _ = Command::new("open").arg(dir).spawn();
+    let _ = Command::new("open").arg(&safe_dir).spawn();
 }
 
 pub fn run() -> eframe::Result<()> {

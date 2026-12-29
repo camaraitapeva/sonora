@@ -389,6 +389,7 @@ pub fn render_config_panel(
     output_config: &mut OutputConfig,
     diarization_enabled: &mut bool,
     resume_checkpoints: &mut bool,
+    confidential_mode: &mut bool,
     preset_store: &PresetStore,
     editor: &mut PresetEditorState,
     busy: bool,
@@ -464,7 +465,10 @@ pub fn render_config_panel(
                     action = ConfigAction::DiarizationToggled;
                 }
                 if ui
-                    .checkbox(resume_checkpoints, t.opt_resume_checkpoints())
+                    .add_enabled(
+                        !*confidential_mode,
+                        egui::Checkbox::new(resume_checkpoints, t.opt_resume_checkpoints()),
+                    )
                     .changed()
                 {
                     action = ConfigAction::SettingChanged;
@@ -472,6 +476,12 @@ pub fn render_config_panel(
             });
 
             ui.horizontal_wrapped(|ui| {
+                if ui
+                    .checkbox(confidential_mode, t.opt_confidential_mode())
+                    .changed()
+                {
+                    action = ConfigAction::SettingChanged;
+                }
                 if ui
                     .checkbox(
                         &mut output_config.mark_legislative_phases,

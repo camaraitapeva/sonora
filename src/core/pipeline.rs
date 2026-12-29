@@ -5,6 +5,7 @@ use crate::core::diarization::diarize_segments;
 use crate::core::export::export_all;
 use crate::core::hardware::recommended_threads;
 use crate::core::report::{ReportInput, TranscriptionReport};
+use crate::core::security::{restrict_dir_permissions, TempDirGuard};
 use crate::core::types::{
     ComputeBackend, EtaEstimator, JobProgress, Language, OutputConfig, PipelineStage,
     ResourceProfile, WhisperModel,
@@ -30,6 +31,7 @@ pub struct BatchConfig {
     pub glossary_prompt: String,
     pub diarization_enabled: bool,
     pub resume_checkpoints: bool,
+    pub confidential_mode: bool,
     pub output_config: OutputConfig,
 }
 
@@ -165,6 +167,8 @@ fn process_single_file(
     let job_work_dir = config.paths.work_dir.join(&key);
     fs::create_dir_all(&job_work_dir)
         .map_err(|e| JobError::Failed(format!("Falha ao criar pasta temporária: {}", e)))?;
+    restrict_dir_permissions(&job_work_dir);
+    let _work_dir_guard = TempDirGuard::new(job_work_dir.clone());
     let full_wav = job_work_dir.join("normalized_16k_mono.wav");
 
     let extract_start = Instant::now();
@@ -184,7 +188,8 @@ fn process_single_file(
         .map_err(|e| map_cancel_or_fail(e.to_string(), cancel))?;
     let extract_time_secs = extract_start.elapsed().as_secs_f64();
 
-    let existing_cp = if config.resume_checkpoints {
+    let allow_checkpoint_disk = !config.confidential_mode;
+    let existing_cp = if allow_checkpoint_disk && config.resume_checkpoints {
         TranscriptionCheckpoint::load(&config.paths.checkpoints_dir, &key)
             .ok()
             .flatten()
@@ -272,7 +277,9 @@ fn process_single_file(
 
         processed_audio_ms += chunk_dur_ms;
         checkpoint.record_chunk(chunk.index, segs);
-        let _ = checkpoint.save_atomic(&config.paths.checkpoints_dir);
+        if allow_checkpoint_disk {
+            let _ = checkpoint.save_atomic(&config.paths.checkpoints_dir);
+        }
     }
 
     let transcribe_time_secs = transcribe_start.elapsed().as_secs_f64();

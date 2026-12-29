@@ -67,10 +67,12 @@ impl TranscriptionCheckpoint {
 
     pub fn save_atomic(&self, checkpoint_dir: &Path) -> Result<PathBuf, CheckpointError> {
         fs::create_dir_all(checkpoint_dir)?;
+        crate::core::security::restrict_dir_permissions(checkpoint_dir);
         let target = checkpoint_path(checkpoint_dir, &self.key);
         let tmp = target.with_extension("json.tmp");
         let payload = serde_json::to_string_pretty(self)?;
         fs::write(&tmp, payload)?;
+        crate::core::security::restrict_file_permissions(&tmp);
         fs::rename(tmp, &target)?;
         Ok(target)
     }
@@ -80,7 +82,10 @@ impl TranscriptionCheckpoint {
         if !target.exists() {
             return Ok(None);
         }
-        let raw = fs::read_to_string(target)?;
+        let raw = crate::core::security::read_to_string_limited(
+            &target,
+            crate::core::security::MAX_TRANSCRIPT_JSON_BYTES,
+        )?;
         let cp: Self = serde_json::from_str(&raw)?;
         Ok(Some(cp))
     }

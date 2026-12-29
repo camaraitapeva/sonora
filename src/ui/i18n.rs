@@ -281,6 +281,13 @@ impl UiText {
         )
     }
 
+    pub fn opt_confidential_mode(&self) -> &'static str {
+        self.pick(
+            "Modo Sigiloso (sem checkpoint em disco — ideal para Sessões Secretas)",
+            "Confidential Mode (no disk checkpoint — ideal for Closed Sessions)",
+        )
+    }
+
     pub fn opt_mark_phases(&self) -> &'static str {
         self.pick(
             "Marcar fases regimentais (Expediente, Tribuna do Povo, Ordem do Dia...)",

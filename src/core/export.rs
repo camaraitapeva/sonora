@@ -406,11 +406,11 @@ pub fn export_all(
 ) -> Result<Vec<PathBuf>, ExportError> {
     fs::create_dir_all(output_dir)?;
     let cfg = config.normalized();
-    let stem = source_path
+    let raw_stem = source_path
         .file_stem()
         .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
         .unwrap_or("transcricao");
+    let stem = crate::core::security::sanitize_file_stem(raw_stem);
 
     let mut written = Vec::new();
     for format in &cfg.formats {
@@ -438,7 +438,7 @@ pub fn export_all(
             }
             OutputFormat::Markdown => {
                 let md = render_markdown_with_options(
-                    stem,
+                    &stem,
                     segments,
                     report,
                     cfg.break_paragraphs_on_pause,
@@ -450,7 +450,7 @@ pub fn export_all(
             OutputFormat::Docx => {
                 write_docx_with_options(
                     &target,
-                    stem,
+                    &stem,
                     segments,
                     report,
                     cfg.break_paragraphs_on_pause,
