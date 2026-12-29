@@ -11,11 +11,12 @@ use crate::core::settings::{AppSettings, UiLanguage};
 use crate::core::types::{JobProgress, Language, OutputConfig, ResourceProfile, WhisperModel};
 use crate::ui::i18n::UiText;
 use crate::ui::panels::{
-    render_config_panel, render_dependencies_window, render_execution_and_report,
-    render_header_and_banner, render_queue_panel, ConfigAction, ExecutionAction, HeaderAction,
-    PresetEditorState, QueueAction, QueueEntry, QueueItemState,
+    render_branding_footer, render_config_panel, render_dependencies_window,
+    render_execution_and_report, render_header_and_banner, render_queue_panel,
+    render_startup_loader, ConfigAction, ExecutionAction, HeaderAction, PresetEditorState,
+    QueueAction, QueueEntry, QueueItemState,
 };
-use crate::ui::theme::{apply_sonora_theme, ACCENT_EMERALD, ACCENT_RED};
+use crate::ui::theme::{apply_sonora_theme, ACCENT_EMERALD, ACCENT_RED, BG_ROOT};
 use crossbeam_channel::{unbounded, Receiver};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,6 +32,11 @@ const SUPPORTED_EXTS: &[&str] = &[
 enum DownloadEvent {
     Progress(DownloadProgress),
     Finished(Result<(), String>),
+}
+
+struct StartupResult {
+    hardware: HardwareInfo,
+    deps_report: DependencyStatusReport,
 }
 
 pub struct SonoraApp {
@@ -62,6 +68,10 @@ pub struct SonoraApp {
     selected_report: Option<TranscriptionReport>,
     pipeline_rx: Option<Receiver<PipelineEvent>>,
     pipeline_cancel: Option<Arc<AtomicBool>>,
+
+    startup_rx: Option<Receiver<StartupResult>>,
+    app_icon_tex: Option<egui::TextureHandle>,
+    camara_logo_tex: Option<egui::TextureHandle>,
 }
 
 impl SonoraApp {
@@ -74,7 +84,6 @@ impl SonoraApp {
         set_confidential_logging(settings.confidential_mode);
         let model = settings.model;
         let language = settings.transcription_language;
-        let hardware = HardwareInfo::detect(model);
         let preset_store = PresetStore::load_or_create(&paths.presets_file())
             .unwrap_or_else(|_| PresetStore::with_defaults());
 
@@ -108,12 +117,37 @@ impl SonoraApp {
             ..OutputConfig::default()
         };
 
-        let deps_report = check_dependencies(
-            &paths,
-            &hardware.recommended_backend,
-            model,
-            settings.diarization_enabled,
-        );
+        let placeholder_hardware = HardwareInfo {
+            cpu_brand: String::new(),
+            physical_cores: 2,
+            logical_cores: 2,
+            total_ram_mb: 0,
+            available_ram_mb: 0,
+            detected_backends: Vec::new(),
+            recommended_backend: crate::core::types::ComputeBackend::Cpu,
+        };
+        let placeholder_deps = DependencyStatusReport { items: Vec::new() };
+
+        // Carrega detecção de hardware e dependências em background para abrir a janela imediatamente.
+        let (startup_tx, startup_rx) = unbounded();
+        let bg_paths = paths.clone();
+        let bg_diarization = settings.diarization_enabled;
+        thread::spawn(move || {
+            let hardware = HardwareInfo::detect(model);
+            let deps_report = check_dependencies(
+                &bg_paths,
+                &hardware.recommended_backend,
+                model,
+                bg_diarization,
+            );
+            let _ = startup_tx.send(StartupResult {
+                hardware,
+                deps_report,
+            });
+        });
+
+        let app_icon_tex = load_texture(&cc.egui_ctx, "sonora_app_icon", APP_ICON_PNG);
+        let camara_logo_tex = load_texture(&cc.egui_ctx, "camara_itapeva_logo", CAMARA_LOGO_PNG);
 
         let t = UiText::new(settings.ui_language);
         cc.egui_ctx
@@ -121,7 +155,7 @@ impl SonoraApp {
 
         Self {
             paths,
-            hardware,
+            hardware: placeholder_hardware,
             ui_language: settings.ui_language,
             resource_profile: settings.resource_profile,
             model,
@@ -132,7 +166,7 @@ impl SonoraApp {
             confidential_mode: settings.confidential_mode,
             preset_store,
             preset_editor,
-            deps_report,
+            deps_report: placeholder_deps,
             show_deps_window: false,
             downloading: false,
             download_progress: None,
@@ -145,6 +179,9 @@ impl SonoraApp {
             selected_report: None,
             pipeline_rx: None,
             pipeline_cancel: None,
+            startup_rx: Some(startup_rx),
+            app_icon_tex,
+            camara_logo_tex,
         }
     }
 
@@ -558,6 +595,36 @@ impl SonoraApp {
 
 impl eframe::App for SonoraApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let t = UiText::new(self.ui_language);
+
+        if let Some(rx) = &self.startup_rx {
+            match rx.try_recv() {
+                Ok(res) => {
+                    self.hardware = res.hardware;
+                    self.deps_report = res.deps_report;
+                    self.startup_rx = None;
+                }
+                Err(crossbeam_channel::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(60));
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::new().fill(BG_ROOT).inner_margin(egui::Margin::same(16)))
+                        .show(ctx, |ui| {
+                            render_startup_loader(
+                                ui,
+                                &t,
+                                self.app_icon_tex.as_ref(),
+                                self.camara_logo_tex.as_ref(),
+                            );
+                        });
+                    return;
+                }
+                Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                    self.startup_rx = None;
+                    self.refresh_dependencies();
+                }
+            }
+        }
+
         self.poll_download_events();
         self.poll_pipeline_events();
 
@@ -576,7 +643,15 @@ impl eframe::App for SonoraApp {
             self.add_files(dropped);
         }
 
-        let t = UiText::new(self.ui_language);
+        egui::TopBottomPanel::bottom("branding_footer")
+            .frame(
+                egui::Frame::new()
+                    .fill(BG_ROOT)
+                    .inner_margin(egui::Margin::symmetric(14, 6)),
+            )
+            .show(ctx, |ui| {
+                render_branding_footer(ui, &t, self.camara_logo_tex.as_ref());
+            });
 
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
@@ -682,21 +757,32 @@ fn open_in_file_manager(dir: &Path) {
 }
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/sonora.png");
+const CAMARA_LOGO_PNG: &[u8] = include_bytes!("../../assets/logo_camara.png");
 
-/// Decodifica o ícone oficial embutido (`assets/sonora.png`) em RGBA para a janela do SO.
-pub fn load_app_icon() -> Option<egui::IconData> {
-    let decoder = png::Decoder::new(std::io::Cursor::new(APP_ICON_PNG));
+fn decode_png_rgba(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0u8; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;
-    let bytes = &buf[..info.buffer_size()];
     if info.color_type != png::ColorType::Rgba {
         return None;
     }
+    Some((buf[..info.buffer_size()].to_vec(), info.width, info.height))
+}
+
+fn load_texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> Option<egui::TextureHandle> {
+    let (rgba, width, height) = decode_png_rgba(bytes)?;
+    let image = egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &rgba);
+    Some(ctx.load_texture(name, image, egui::TextureOptions::LINEAR))
+}
+
+/// Decodifica o ícone oficial embutido (`assets/sonora.png`) em RGBA para a janela do SO.
+pub fn load_app_icon() -> Option<egui::IconData> {
+    let (rgba, width, height) = decode_png_rgba(APP_ICON_PNG)?;
     Some(egui::IconData {
-        rgba: bytes.to_vec(),
-        width: info.width,
-        height: info.height,
+        rgba,
+        width,
+        height,
     })
 }
 
@@ -707,8 +793,9 @@ pub fn run() -> eframe::Result<()> {
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(t.window_title())
-        .with_inner_size([1080.0, 800.0])
-        .with_min_inner_size([780.0, 620.0]);
+        .with_maximized(true)
+        .with_inner_size([1100.0, 660.0])
+        .with_min_inner_size([760.0, 580.0]);
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
@@ -734,5 +821,14 @@ mod tests {
         assert_eq!(icon.width, 256);
         assert_eq!(icon.height, 256);
         assert_eq!(icon.rgba.len(), 256 * 256 * 4);
+    }
+
+    #[test]
+    fn camara_logo_loads_valid_rgba_dimensions() {
+        let (rgba, width, height) =
+            decode_png_rgba(CAMARA_LOGO_PNG).expect("logo assets/logo_camara.png deve decodificar");
+        assert_eq!(width, 532);
+        assert_eq!(height, 200);
+        assert_eq!(rgba.len(), 532 * 200 * 4);
     }
 }

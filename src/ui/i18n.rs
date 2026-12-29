@@ -588,6 +588,17 @@ impl UiText {
     pub fn file_dialog_text_filter(&self) -> &'static str {
         self.pick("Texto", "Text")
     }
+
+    pub fn startup_loading_message(&self) -> &'static str {
+        self.pick(
+            "Analisando hardware e verificando dependências...",
+            "Inspecting hardware and checking dependencies...",
+        )
+    }
+
+    pub fn footer_institution_label(&self) -> &'static str {
+        self.pick("Câmara Municipal de Itapeva", "Itapeva City Council")
+    }
 }
 
 #[cfg(test)]
@@ -609,6 +620,8 @@ mod tests {
             pt.copy_report_blocked_confidential_hint(),
             en.copy_report_blocked_confidential_hint()
         );
+        assert_ne!(pt.startup_loading_message(), en.startup_loading_message());
+        assert_ne!(pt.footer_institution_label(), en.footer_institution_label());
         assert!(pt.state_resumable(2, 5).contains("Retomável"));
         assert!(en.state_resumable(2, 5).contains("Resumable"));
         assert!(pt
