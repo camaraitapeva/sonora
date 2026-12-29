@@ -8,6 +8,7 @@ pub mod phases;
 pub mod pipeline;
 pub mod presets;
 pub mod report;
+pub mod security;
 pub mod settings;
 pub mod toponyms;
 pub mod types;
