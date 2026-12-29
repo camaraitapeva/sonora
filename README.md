@@ -1,0 +1,84 @@
+# Sonora
+
+Transcritor desktop nativo multiplataforma (**Windows** e **Linux**) em **Rust (`egui` / `eframe`)** para reuniões de comissão e sessões ordinárias, com processamento **100% local**, aceleração por GPU (**CUDA** / **Vulkan**) ou **CPU**, e foco em privacidade e segurança.
+
+> **Versão atual:** `v0.1.0` — desenvolvimento ativo em esquema **SemVer `0.MINOR.PATCH`** até a consolidação da `1.0.0`. Consulte o [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+## Principais Recursos
+
+- **100% local e offline:** nenhum áudio, vídeo ou texto transcrito é enviado para serviços em nuvem.
+- **Extração e regulagem automática de áudio:** converte vídeos e áudios (`MP4`, `MKV`, `MOV`, `MP3`, `WAV`, `M4A`, `OGG`, `FLAC`, etc.) para WAV 16 kHz mono com filtros `highpass=80`, `lowpass=7500` e `loudnorm` (EBU R128).
+- **Motor `whisper.cpp` com aceleração automática:** detecta **CUDA**, **Vulkan** ou **CPU** e oferece perfis de uso de recursos (*Leve ~35%*, *Equilibrado ~60%*, *Máximo ~85%*) para não monopolizar o computador.
+- **Gerenciador automático de dependências:** baixa sob demanda (via HTTPS resumível) o `ffmpeg`/`ffprobe`, `whisper-cli`, modelos `ggml-*.bin` e o pacote opcional de diarização ONNX.
+- **Interface bilíngue:** suporte completo a **Português (PT-BR)** e **Inglês (EN-US)**, independente do idioma de transcrição.
+- **Fila em lote, ETA e relatório final:** exibe progresso em tempo real, tempo restante estimado e gera relatório técnico (`.txt` / `.json`).
+- **Exportação multi-formato:** TXT corrido *(padrão)*, TXT com timestamps, SRT, VTT, Markdown e DOCX.
+- **Checkpoints incrementais:** retomada automática em caso de interrupção.
+- **Especialização Câmara Municipal de Itapeva/SP:** 10 presets oficiais (Sessão Ordinária, Extraordinária/Solene, CEI/Processante e 7 Comissões Permanentes do RI Art. 35), normalizador toponímico opcional das 82 localidades urbanas/rurais e detector heurístico opcional de 8 fases regimentais.
+- **Modo Sigiloso (*Confidential Mode*):** voltado a sessões secretas (ex.: RI Art. 98 / Art. 217 §2º), desativa checkpoints em disco, remove temporários via RAII, zera buffers sensíveis em memória (`zeroize`), bloqueia cópia para a área de transferência e redige detalhes em `config/security.log`.
+
+---
+
+## Download e Verificação de Integridade
+
+Baixe os binários prontos para uso na aba [**Releases**](https://github.com/camaraitapevatl/sonora/releases):
+
+- **Windows (x64):** `sonora-windows-x64.exe`
+- **Linux (x64):** `sonora-linux-x64`
+- **Checksums:** `SHA256SUMS.txt`
+
+### Verificar integridade (SHA-256)
+
+**Linux:**
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+chmod +x sonora-linux-x64
+./sonora-linux-x64
+```
+
+**Windows (PowerShell):**
+```powershell
+Get-FileHash .\sonora-windows-x64.exe -Algorithm SHA256
+```
+Compare o hash exibido com a linha correspondente em `SHA256SUMS.txt`.
+
+---
+
+## Compilar a partir do Código-Fonte
+
+Requisitos: **Rust (stable)** via `rustup`. No Linux, instale também os pacotes de desenvolvimento gráfico:
+
+```bash
+# Ubuntu / Debian
+sudo apt-get install -y --no-install-recommends \
+  libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+  libxkbcommon-dev libwayland-dev libfontconfig1-dev libgl1-mesa-dev pkg-config
+
+git clone https://github.com/camaraitapevatl/sonora.git
+cd sonora
+cargo test --lib
+cargo build --release
+```
+
+O binário otimizado e endurecido será gerado em `target/release/sonora` (ou `target/release/sonora.exe` no Windows).
+
+---
+
+## Segurança e Privacidade
+
+O Sonora segue controles documentados para **OWASP ASVS Nível 2**, **OWASP TCASVS v5.0**, **DASVS** e **OWASP Desktop App Security Top 10**:
+
+- Política de segurança e reporte de vulnerabilidades: [SECURITY.md](SECURITY.md)
+- Matriz técnica detalhada de controles: [docs/SECURITY_ANALYSIS.md](docs/SECURITY_ANALYSIS.md)
+
+---
+
+## Manutenção e Licença
+
+Este repositório oficial é mantido **exclusivamente pelo autor** (`@camaraitapevatl`). Qualquer pessoa pode baixar, estudar, fazer *fork* e modificar o código livremente sob os termos da licença dupla escolhida.
+
+Distribuído sob licença dupla **`MIT OR Apache-2.0`**:
+- [LICENSE-MIT](LICENSE-MIT)
+- [LICENSE-APACHE](LICENSE-APACHE)
