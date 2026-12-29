@@ -278,6 +278,10 @@ fn process_single_file(
     let transcribe_time_secs = transcribe_start.elapsed().as_secs_f64();
     let mut segments = checkpoint.merged_segments();
 
+    if config.output_config.normalize_itapeva_toponyms {
+        let _ = crate::core::toponyms::normalize_segments(&mut segments);
+    }
+
     let mut diarize_time_secs = 0.0;
     if config.diarization_enabled {
         emit(&mut eta, PipelineStage::Diarizing, None);

@@ -1,9 +1,11 @@
+use crate::core::phases::{detect_legislative_phases, PhaseMarker};
 use crate::core::report::TranscriptionReport;
 use crate::core::types::{
     format_bytes, format_duration_hms, format_timestamp_ms, OutputConfig, OutputFormat,
     TranscriptSegment,
 };
 use docx_rs::{Docx, Paragraph, Run};
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -17,6 +19,7 @@ pub enum ExportError {
 }
 
 struct GroupedParagraph {
+    phase_heading: Option<(String, String)>, // (timestamp, label)
     speaker: Option<String>,
     text: String,
 }
@@ -25,16 +28,27 @@ fn group_paragraphs(
     segments: &[TranscriptSegment],
     break_on_pause: bool,
     pause_threshold_secs: f64,
+    phase_markers: &[PhaseMarker],
 ) -> Vec<GroupedParagraph> {
     let mut paragraphs: Vec<GroupedParagraph> = Vec::new();
     let threshold_ms = (pause_threshold_secs.max(0.5) * 1000.0) as u64;
     let mut last_end_ms: Option<u64> = None;
+    let marker_by_idx: HashMap<usize, &PhaseMarker> = phase_markers
+        .iter()
+        .map(|m| (m.segment_index, m))
+        .collect();
 
-    for seg in segments {
+    for (idx, seg) in segments.iter().enumerate() {
         let text = seg.text.trim();
         if text.is_empty() {
             continue;
         }
+        let heading = marker_by_idx.get(&idx).map(|m| {
+            (
+                format_duration_hms(m.start_ms as f64 / 1000.0),
+                m.phase.label().to_string(),
+            )
+        });
         let speaker = seg.speaker.as_deref().map(str::trim).filter(|s| !s.is_empty());
         let speaker_changed = match (&paragraphs.last().and_then(|p| p.speaker.as_deref()), speaker)
         {
@@ -49,10 +63,12 @@ fn group_paragraphs(
                 .unwrap_or(false);
 
         let should_break = paragraphs.is_empty()
+            || heading.is_some()
             || (break_on_pause && (long_pause || speaker_changed));
 
         if should_break {
             paragraphs.push(GroupedParagraph {
+                phase_heading: heading,
                 speaker: speaker.map(str::to_string),
                 text: text.to_string(),
             });
@@ -71,7 +87,7 @@ pub fn render_plain_txt(
     break_on_pause: bool,
     pause_threshold_secs: f64,
 ) -> String {
-    let paragraphs = group_paragraphs(segments, break_on_pause, pause_threshold_secs);
+    let paragraphs = group_paragraphs(segments, break_on_pause, pause_threshold_secs, &[]);
     let formatted: Vec<String> = paragraphs
         .into_iter()
         .map(|p| match p.speaker {
@@ -87,11 +103,33 @@ pub fn render_plain_txt(
 }
 
 pub fn render_timestamped_txt(segments: &[TranscriptSegment]) -> String {
+    render_timestamped_txt_with_options(segments, false)
+}
+
+pub fn render_timestamped_txt_with_options(
+    segments: &[TranscriptSegment],
+    mark_phases: bool,
+) -> String {
+    let markers = if mark_phases {
+        detect_legislative_phases(segments)
+    } else {
+        Vec::new()
+    };
+    let marker_by_idx: HashMap<usize, &PhaseMarker> =
+        markers.iter().map(|m| (m.segment_index, m)).collect();
+
     let mut lines = Vec::new();
-    for seg in segments {
+    for (idx, seg) in segments.iter().enumerate() {
         let text = seg.text.trim();
         if text.is_empty() {
             continue;
+        }
+        if let Some(m) = marker_by_idx.get(&idx) {
+            let ts = format_duration_hms(m.start_ms as f64 / 1000.0);
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
+            lines.push(format!("=== [{}] {} ===", ts, m.phase.label().to_uppercase()));
         }
         let ts = format_duration_hms(seg.start_ms as f64 / 1000.0);
         match seg.speaker.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -193,6 +231,30 @@ pub fn render_markdown(
     break_on_pause: bool,
     pause_threshold_secs: f64,
 ) -> String {
+    render_markdown_with_options(
+        title,
+        segments,
+        report,
+        break_on_pause,
+        pause_threshold_secs,
+        false,
+    )
+}
+
+pub fn render_markdown_with_options(
+    title: &str,
+    segments: &[TranscriptSegment],
+    report: Option<&TranscriptionReport>,
+    break_on_pause: bool,
+    pause_threshold_secs: f64,
+    mark_phases: bool,
+) -> String {
+    let markers = if mark_phases {
+        detect_legislative_phases(segments)
+    } else {
+        Vec::new()
+    };
+
     let mut out = format!("# {}\n\n", title);
     if let Some(rep) = report {
         out.push_str(&format!(
@@ -203,7 +265,21 @@ pub fn render_markdown(
             rep.generated_at_iso
         ));
     }
-    for p in group_paragraphs(segments, break_on_pause, pause_threshold_secs) {
+    if !markers.is_empty() {
+        out.push_str("## Índice de Fases Detectadas\n\n");
+        for m in &markers {
+            out.push_str(&format!(
+                "- `[{}]` {}\n",
+                format_duration_hms(m.start_ms as f64 / 1000.0),
+                m.phase.label()
+            ));
+        }
+        out.push_str("\n---\n\n");
+    }
+    for p in group_paragraphs(segments, break_on_pause, pause_threshold_secs, &markers) {
+        if let Some((ts, label)) = p.phase_heading {
+            out.push_str(&format!("### [{}] {}\n\n", ts, label));
+        }
         match p.speaker {
             Some(sp) => out.push_str(&format!("**{}:** {}\n\n", sp, p.text)),
             None => out.push_str(&format!("{}\n\n", p.text)),
@@ -226,6 +302,32 @@ pub fn write_docx(
     break_on_pause: bool,
     pause_threshold_secs: f64,
 ) -> Result<(), ExportError> {
+    write_docx_with_options(
+        path,
+        title,
+        segments,
+        report,
+        break_on_pause,
+        pause_threshold_secs,
+        false,
+    )
+}
+
+pub fn write_docx_with_options(
+    path: &Path,
+    title: &str,
+    segments: &[TranscriptSegment],
+    report: Option<&TranscriptionReport>,
+    break_on_pause: bool,
+    pause_threshold_secs: f64,
+    mark_phases: bool,
+) -> Result<(), ExportError> {
+    let markers = if mark_phases {
+        detect_legislative_phases(segments)
+    } else {
+        Vec::new()
+    };
+
     let mut doc = Docx::new().add_paragraph(
         Paragraph::new().add_run(Run::new().add_text(title).bold().size(32)),
     );
@@ -240,7 +342,32 @@ pub fn write_docx(
         doc = doc.add_paragraph(Paragraph::new().add_run(Run::new().add_text(subtitle).size(18)));
     }
 
-    for p in group_paragraphs(segments, break_on_pause, pause_threshold_secs) {
+    if !markers.is_empty() {
+        doc = doc.add_paragraph(
+            Paragraph::new()
+                .add_run(Run::new().add_text("Índice de Fases Detectadas").bold().size(24)),
+        );
+        for m in &markers {
+            let line = format!(
+                "[{}] {}",
+                format_duration_hms(m.start_ms as f64 / 1000.0),
+                m.phase.label()
+            );
+            doc = doc.add_paragraph(Paragraph::new().add_run(Run::new().add_text(line)));
+        }
+    }
+
+    for p in group_paragraphs(segments, break_on_pause, pause_threshold_secs, &markers) {
+        if let Some((ts, label)) = p.phase_heading {
+            doc = doc.add_paragraph(
+                Paragraph::new().add_run(
+                    Run::new()
+                        .add_text(format!("[{}] {}", ts, label))
+                        .bold()
+                        .size(22),
+                ),
+            );
+        }
         let mut para = Paragraph::new();
         if let Some(sp) = p.speaker {
             para = para.add_run(Run::new().add_text(format!("{}: ", sp)).bold());
@@ -298,7 +425,10 @@ pub fn export_all(
                 fs::write(&target, text)?;
             }
             OutputFormat::TimestampedTxt => {
-                fs::write(&target, render_timestamped_txt(segments))?;
+                fs::write(
+                    &target,
+                    render_timestamped_txt_with_options(segments, cfg.mark_legislative_phases),
+                )?;
             }
             OutputFormat::Srt => {
                 fs::write(&target, render_srt(segments))?;
@@ -307,23 +437,25 @@ pub fn export_all(
                 fs::write(&target, render_vtt(segments))?;
             }
             OutputFormat::Markdown => {
-                let md = render_markdown(
+                let md = render_markdown_with_options(
                     stem,
                     segments,
                     report,
                     cfg.break_paragraphs_on_pause,
                     cfg.pause_threshold_secs,
+                    cfg.mark_legislative_phases,
                 );
                 fs::write(&target, md)?;
             }
             OutputFormat::Docx => {
-                write_docx(
+                write_docx_with_options(
                     &target,
                     stem,
                     segments,
                     report,
                     cfg.break_paragraphs_on_pause,
                     cfg.pause_threshold_secs,
+                    cfg.mark_legislative_phases,
                 )?;
             }
         }
@@ -463,5 +595,52 @@ mod tests {
         assert_eq!(out2.len(), 2);
         assert!(out2.contains(&dir.path().join("reuniao.srt")));
         assert!(out2.contains(&dir.path().join("reuniao.md")));
+    }
+
+    #[test]
+    fn phase_markers_render_only_when_enabled_and_leave_plain_txt_clean() {
+        let segs = vec![
+            TranscriptSegment {
+                start_ms: 0,
+                end_ms: 4_000,
+                text: "Declaro aberta a sessão ordinária.".to_string(),
+                speaker: Some("Locutor 1".to_string()),
+            },
+            TranscriptSegment {
+                start_ms: 120_000,
+                end_ms: 125_000,
+                text: "Passamos à Ordem do Dia.".to_string(),
+                speaker: Some("Locutor 1".to_string()),
+            },
+        ];
+
+        let md_off = render_markdown_with_options("Sessão", &segs, None, true, 2.5, false);
+        assert!(!md_off.contains("Índice de Fases Detectadas"));
+
+        let md_on = render_markdown_with_options("Sessão", &segs, None, true, 2.5, true);
+        assert!(md_on.starts_with("# Sessão\n\n"));
+        assert!(md_on.contains("## Índice de Fases Detectadas"));
+        assert!(md_on.contains("### [00:02:00] Ordem do Dia"));
+
+        let ts_on = render_timestamped_txt_with_options(&segs, true);
+        assert!(ts_on.contains("=== [00:02:00] ORDEM DO DIA ==="));
+
+        let plain = render_plain_txt(&segs, true, 2.5);
+        assert!(!plain.contains("==="));
+        assert!(!plain.contains("Índice de Fases"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let docx_path = dir.path().join("fases.docx");
+        write_docx_with_options(&docx_path, "Sessão", &segs, None, true, 2.5, true).unwrap();
+        let file = std::fs::File::open(&docx_path).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let mut doc_xml = String::new();
+        archive
+            .by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut doc_xml)
+            .unwrap();
+        assert!(doc_xml.contains("Índice de Fases Detectadas"));
+        assert!(doc_xml.contains("Ordem do Dia"));
     }
 }
