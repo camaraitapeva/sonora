@@ -18,9 +18,7 @@ pub const FFMPEG_WINDOWS_URL: &str =
 pub const WHISPER_RELEASES_API: &str =
     "https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest";
 
-// Modelos compactos e públicos de diarização (ONNX compatíveis com ONNX Runtime).
-pub const DIARIZATION_SEGMENTATION_URL: &str =
-    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";
+// Modelos e runtime compactos e públicos de diarização (ONNX compatíveis com ONNX Runtime).
 pub const DIARIZATION_EMBEDDING_URL: &str =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx";
 pub const ONNXRUNTIME_LINUX_URL: &str =
@@ -323,10 +321,6 @@ pub fn select_whisper_release_asset(
     target_os: &str,
     backend: &ComputeBackend,
 ) -> Option<(String, String)> {
-    let os_tokens: &[&str] = match target_os {
-        "windows" => &["win", "x64"],
-        _ => &["linux", "x64"],
-    };
     let preferred_tokens: &[&str] = match backend {
         ComputeBackend::Cuda { .. } => &["cuda", "cublas"],
         ComputeBackend::Vulkan { .. } => &["vulkan"],
@@ -335,11 +329,24 @@ pub fn select_whisper_release_asset(
 
     let matches_os = |name: &str| {
         let l = name.to_lowercase();
-        let is_archive = l.ends_with(".zip") || l.ends_with(".tar.gz") || l.ends_with(".tar.xz");
-        is_archive && os_tokens.iter().all(|tok| l.contains(tok))
+        let is_x64 = l.contains("x64") || l.contains("x86_64");
+        match target_os {
+            "windows" => {
+                l.ends_with(".zip")
+                    && is_x64
+                    && !l.contains("linux")
+                    && !l.contains("ubuntu")
+                    && !l.contains("macos")
+                    && !l.contains("darwin")
+            }
+            _ => {
+                (l.ends_with(".tar.gz") || l.ends_with(".tar.xz") || l.ends_with(".zip"))
+                    && is_x64
+                    && (l.contains("linux") || l.contains("ubuntu"))
+            }
+        }
     };
 
-    // 1. Tenta match exato do backend preferido (CUDA/Vulkan).
     if backend.uses_gpu() {
         if let Some(found) = asset_names.iter().find(|(n, _)| {
             let l = n.to_lowercase();
@@ -348,12 +355,15 @@ pub fn select_whisper_release_asset(
             return Some(found.clone());
         }
     }
-    // 2. Fallback para build binária padrão CPU (ou sem sufixo cuda/vulkan).
     asset_names
         .iter()
         .find(|(n, _)| {
             let l = n.to_lowercase();
-            matches_os(n) && !l.contains("cuda") && !l.contains("cublas") && !l.contains("blas")
+            matches_os(n)
+                && !l.contains("cuda")
+                && !l.contains("cublas")
+                && !l.contains("vulkan")
+                && !l.contains("blas")
         })
         .cloned()
 }
@@ -642,12 +652,15 @@ where
     Ok(())
 }
 
-fn extract_binaries_by_name(
+fn extract_matching_entries<F>(
     archive_path: &Path,
     bin_dir: &Path,
-    wanted_names: &[String],
     label: &str,
-) -> Result<(), DependencyError> {
+    mut target_name_for: F,
+) -> Result<(), DependencyError>
+where
+    F: FnMut(&str) -> Option<String>,
+{
     fs::create_dir_all(bin_dir)?;
     let lower = archive_path.to_string_lossy().to_lowercase();
     if lower.ends_with(".zip") {
@@ -664,10 +677,9 @@ fn extract_binaries_by_name(
             let fname = Path::new(entry.name())
                 .file_name()
                 .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_string();
-            if wanted_names.iter().any(|w| w.eq_ignore_ascii_case(&fname)) {
-                let target = bin_dir.join(&fname);
+                .unwrap_or("");
+            if let Some(out_name) = target_name_for(fname) {
+                let target = bin_dir.join(out_name);
                 let mut out = File::create(&target)?;
                 std::io::copy(&mut entry, &mut out)?;
                 set_executable(&target);
@@ -675,22 +687,33 @@ fn extract_binaries_by_name(
         }
     } else if lower.ends_with(".tar.xz") {
         let file = File::open(archive_path)?;
-        let decompressor = xz2::read::XzDecoder::new(file);
-        extract_tar_matching(decompressor, bin_dir, wanted_names, label)?;
+        extract_tar_matching(
+            xz2::read::XzDecoder::new(file),
+            bin_dir,
+            label,
+            target_name_for,
+        )?;
     } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
         let file = File::open(archive_path)?;
-        let decompressor = flate2::read::GzDecoder::new(file);
-        extract_tar_matching(decompressor, bin_dir, wanted_names, label)?;
+        extract_tar_matching(
+            flate2::read::GzDecoder::new(file),
+            bin_dir,
+            label,
+            target_name_for,
+        )?;
     }
     Ok(())
 }
 
-fn extract_tar_matching<R: Read>(
+fn extract_tar_matching<R: Read, F>(
     reader: R,
     bin_dir: &Path,
-    wanted_names: &[String],
     label: &str,
-) -> Result<(), DependencyError> {
+    mut target_name_for: F,
+) -> Result<(), DependencyError>
+where
+    F: FnMut(&str) -> Option<String>,
+{
     let mut archive = tar::Archive::new(reader);
     let entries = archive.entries().map_err(|e| DependencyError::Extract {
         item: label.to_string(),
@@ -706,8 +729,8 @@ fn extract_tar_matching<R: Read>(
             .ok()
             .and_then(|p| p.file_name().map(|s| s.to_string_lossy().to_string()))
             .unwrap_or_default();
-        if wanted_names.iter().any(|w| w.eq_ignore_ascii_case(&fname)) {
-            let target = bin_dir.join(&fname);
+        if let Some(out_name) = target_name_for(&fname) {
+            let target = bin_dir.join(out_name);
             entry.unpack(&target)?;
             set_executable(&target);
         }
@@ -715,68 +738,33 @@ fn extract_tar_matching<R: Read>(
     Ok(())
 }
 
+fn extract_binaries_by_name(
+    archive_path: &Path,
+    bin_dir: &Path,
+    wanted_names: &[String],
+    label: &str,
+) -> Result<(), DependencyError> {
+    extract_matching_entries(archive_path, bin_dir, label, |fname| {
+        wanted_names
+            .iter()
+            .any(|w| w.eq_ignore_ascii_case(fname))
+            .then(|| fname.to_string())
+    })
+}
+
 fn extract_whisper_archive(
     archive_path: &Path,
     bin_dir: &Path,
     label: &str,
 ) -> Result<(), DependencyError> {
-    fs::create_dir_all(bin_dir)?;
-    let lower = archive_path.to_string_lossy().to_lowercase();
-    let keep = |fname: &str| {
+    extract_matching_entries(archive_path, bin_dir, label, |fname| {
         let fl = fname.to_lowercase();
-        fl == "whisper-cli"
+        let keep = fl == "whisper-cli"
             || fl == "whisper-cli.exe"
             || fl.ends_with(".dll")
-            || fl.contains(".so")
-    };
-
-    if lower.ends_with(".zip") {
-        let file = File::open(archive_path)?;
-        let mut archive = zip::ZipArchive::new(file).map_err(|e| DependencyError::Extract {
-            item: label.to_string(),
-            message: e.to_string(),
-        })?;
-        for i in 0..archive.len() {
-            let mut entry = archive.by_index(i).map_err(|e| DependencyError::Extract {
-                item: label.to_string(),
-                message: e.to_string(),
-            })?;
-            let fname = Path::new(entry.name())
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_string();
-            if keep(&fname) {
-                let target = bin_dir.join(&fname);
-                let mut out = File::create(&target)?;
-                std::io::copy(&mut entry, &mut out)?;
-                set_executable(&target);
-            }
-        }
-    } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
-        let file = File::open(archive_path)?;
-        let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
-        for entry_res in archive.entries().map_err(|e| DependencyError::Extract {
-            item: label.to_string(),
-            message: e.to_string(),
-        })? {
-            let mut entry = entry_res.map_err(|e| DependencyError::Extract {
-                item: label.to_string(),
-                message: e.to_string(),
-            })?;
-            let fname = entry
-                .path()
-                .ok()
-                .and_then(|p| p.file_name().map(|s| s.to_string_lossy().to_string()))
-                .unwrap_or_default();
-            if keep(&fname) {
-                let target = bin_dir.join(&fname);
-                entry.unpack(&target)?;
-                set_executable(&target);
-            }
-        }
-    }
-    Ok(())
+            || fl.contains(".so");
+        keep.then(|| fname.to_string())
+    })
 }
 
 fn extract_onnxruntime_lib(
@@ -784,31 +772,16 @@ fn extract_onnxruntime_lib(
     bin_dir: &Path,
     wanted: &[String],
 ) -> Result<(), DependencyError> {
-    extract_binaries_by_name(archive_path, bin_dir, wanted, "ONNX Runtime")?;
-    // No Linux, o pacote traz libonnxruntime.so.1.20.1 — copiamos/renomeamos se necessário.
-    #[cfg(unix)]
-    {
-        let target = bin_dir.join("libonnxruntime.so");
-        if !target.exists() {
-            let file = File::open(archive_path)?;
-            let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
-            if let Ok(entries) = archive.entries() {
-                for entry_res in entries.flatten() {
-                    let mut entry = entry_res;
-                    let fname = entry
-                        .path()
-                        .ok()
-                        .and_then(|p| p.file_name().map(|s| s.to_string_lossy().to_string()))
-                        .unwrap_or_default();
-                    if fname.starts_with("libonnxruntime.so.") {
-                        let _ = entry.unpack(&target);
-                        break;
-                    }
-                }
-            }
+    extract_matching_entries(archive_path, bin_dir, "ONNX Runtime", |fname| {
+        if wanted.iter().any(|w| w.eq_ignore_ascii_case(fname)) {
+            return Some(fname.to_string());
         }
-    }
-    Ok(())
+        #[cfg(unix)]
+        if fname.starts_with("libonnxruntime.so.") {
+            return Some("libonnxruntime.so".to_string());
+        }
+        None
+    })
 }
 
 #[cfg(unix)]
@@ -864,46 +837,62 @@ mod tests {
                 "https://example/vulkan.zip".to_string(),
             ),
         ];
-        // Nota: assets sem token explícito "win" retornam None em filtro estrito.
-        let win_assets = vec![
-            (
-                "whisper-win-x64-bin.zip".to_string(),
-                "https://example/win-cpu.zip".to_string(),
-            ),
-            (
-                "whisper-win-x64-cuda.zip".to_string(),
-                "https://example/win-cuda.zip".to_string(),
-            ),
-            (
-                "whisper-win-x64-vulkan.zip".to_string(),
-                "https://example/win-vulkan.zip".to_string(),
-            ),
-        ];
         let cuda = ComputeBackend::Cuda {
             device_name: "RTX".to_string(),
             vram_mb: 8192,
         };
         assert_eq!(
-            select_whisper_release_asset(&win_assets, "windows", &cuda)
+            select_whisper_release_asset(&assets, "windows", &cuda)
                 .unwrap()
                 .0,
-            "whisper-win-x64-cuda.zip"
+            "whisper-cublas-12.4.0-bin-x64.zip"
         );
         let vulkan = ComputeBackend::Vulkan {
             device_name: "AMD".to_string(),
         };
         assert_eq!(
-            select_whisper_release_asset(&win_assets, "windows", &vulkan)
+            select_whisper_release_asset(&assets, "windows", &vulkan)
                 .unwrap()
                 .0,
-            "whisper-win-x64-vulkan.zip"
+            "whisper-vulkan-bin-x64.zip"
         );
         assert_eq!(
-            select_whisper_release_asset(&win_assets, "windows", &ComputeBackend::Cpu)
+            select_whisper_release_asset(&assets, "windows", &ComputeBackend::Cpu)
                 .unwrap()
                 .0,
-            "whisper-win-x64-bin.zip"
+            "whisper-bin-x64.zip"
         );
-        assert!(select_whisper_release_asset(&assets, "windows", &ComputeBackend::Cpu).is_none());
+        assert!(select_whisper_release_asset(&assets, "linux", &ComputeBackend::Cpu).is_none());
+
+        let linux_assets = vec![(
+            "whisper-ubuntu-x64-vulkan.tar.gz".to_string(),
+            "https://example/linux-vulkan.tar.gz".to_string(),
+        )];
+        assert_eq!(
+            select_whisper_release_asset(&linux_assets, "linux", &vulkan)
+                .unwrap()
+                .0,
+            "whisper-ubuntu-x64-vulkan.tar.gz"
+        );
+    }
+
+    #[test]
+    fn extract_binaries_by_name_extracts_only_requested_files_from_zip() {
+        let dir = tempfile::tempdir().unwrap();
+        let zip_path = dir.path().join("pkg.zip");
+        let bin_dir = dir.path().join("bin");
+
+        let file = File::create(&zip_path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        writer.start_file("nested/ffmpeg", opts).unwrap();
+        writer.write_all(b"bin-ffmpeg").unwrap();
+        writer.start_file("nested/README.txt", opts).unwrap();
+        writer.write_all(b"ignore").unwrap();
+        writer.finish().unwrap();
+
+        extract_binaries_by_name(&zip_path, &bin_dir, &["ffmpeg".to_string()], "teste").unwrap();
+        assert_eq!(fs::read(bin_dir.join("ffmpeg")).unwrap(), b"bin-ffmpeg");
+        assert!(!bin_dir.join("README.txt").exists());
     }
 }
