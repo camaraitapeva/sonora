@@ -7,6 +7,16 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.1.5] - 2026-12-29
+
+### Corrigido
+- **Download do `whisper.cpp` no Windows / releases source-only (`src/core/dependencies.rs`):** `WHISPER_RELEASES_API` agora consulta as últimas 15 releases (`/releases?per_page=15`) e `select_whisper_asset_from_releases` ignora rascunhos e tags sem binários anexados (como `v1.9.6`), encontrando automaticamente os binários oficiais na release anterior (ex.: `b5907`). Para Windows com GPU Vulkan sem build Vulkan oficial publicada, faz fallback transparente para `whisper-bin-x64.zip`.
+- **Alinhamento vertical dos badges no cabeçalho (`src/ui/panels.rs`):** removido o `ui.horizontal` interno de `render_header_title` e o `ui.horizontal_wrapped` aninhado em volta de `render_header_badges` no modo largo, colocando `SONORA`, o badge de versão (`v0.1.5`), `GPU` e `RAM` exatamente no mesmo eixo horizontal (`Align::Center`).
+
+### Alterado
+- **Seleção de CUDA mais recente (`src/core/dependencies.rs`):** quando há múltiplos pacotes CUDA compatíveis na mesma release (ex.: `11.8.0` e `12.4.0`), `select_whisper_release_asset` prioriza `cuda-12` (`cublas-12`) sobre versões anteriores.
+- **Detalhe de dependência Windows/Vulkan (`src/core/dependencies.rs`):** mantém o badge mostrando o hardware detectado (`GPU Vulkan`) e informa na janela de **Bibliotecas e modelos** que usará build Vulkan oficial ou pacote x64 padrão (CPU) caso não haja build Vulkan separada.
+
 ## [0.1.4] - 2026-12-29
 
 ### Corrigido
