@@ -21,4 +21,4 @@ Caso identifique uma falha de segurança:
 2. Utilize a aba **Security → Advisories → Report a vulnerability** do repositório no GitHub (ou contate diretamente o mantenedor responsável pela TI do órgão).
 3. Inclua passos para reprodução, sistema operacional (Windows/Linux) e impacto estimado.
 
-Consulte a matriz completa de conformidade (**OWASP ASVS L2 · TCASVS v5.0 · DASVS · Desktop App Security Top 10**) em [docs/OWASP_ASVS_ANALYSIS.md](docs/OWASP_ASVS_ANALYSIS.md).
+Consulte a matriz completa de conformidade (**OWASP ASVS L2 · TCASVS v5.0 · DASVS · Desktop App Security Top 10**) em [docs/SECURITY_ANALYSIS.md](docs/SECURITY_ANALYSIS.md).
