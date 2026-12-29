@@ -243,6 +243,10 @@ pub struct OutputConfig {
     pub break_paragraphs_on_pause: bool,
     pub pause_threshold_secs: f64,
     pub output_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub mark_legislative_phases: bool,
+    #[serde(default)]
+    pub normalize_itapeva_toponyms: bool,
 }
 
 impl Default for OutputConfig {
@@ -254,6 +258,8 @@ impl Default for OutputConfig {
             break_paragraphs_on_pause: true,
             pause_threshold_secs: 2.5,
             output_dir: None,
+            mark_legislative_phases: false,
+            normalize_itapeva_toponyms: false,
         }
     }
 }
@@ -428,4 +434,24 @@ pub fn format_bytes(bytes: u64) -> String {
     } else {
         format!("{} B", bytes)
     }
+}
+
+/// Converte caracteres latinos acentuados e apóstrofos tipográficos para ASCII minúsculo.
+pub fn fold_char_ascii(c: char) -> char {
+    match c {
+        'á' | 'à' | 'ã' | 'â' | 'ä' | 'Á' | 'À' | 'Ã' | 'Â' | 'Ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => 'i',
+        'ó' | 'ò' | 'õ' | 'ô' | 'ö' | 'Ó' | 'Ò' | 'Õ' | 'Ô' | 'Ö' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => 'u',
+        'ç' | 'Ç' => 'c',
+        'ñ' | 'Ñ' => 'n',
+        '’' | '‘' => '\'',
+        other => other.to_ascii_lowercase(),
+    }
+}
+
+/// Converte toda a string para ASCII minúsculo sem acentos.
+pub fn fold_ascii_lower(s: &str) -> String {
+    s.chars().map(fold_char_ascii).collect()
 }
