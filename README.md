@@ -77,8 +77,6 @@ O Sonora segue controles documentados para **OWASP ASVS Nível 2**, **OWASP TCAS
 
 ## Manutenção e Licença
 
-Este repositório oficial é mantido **exclusivamente pelo autor** (`@camaraitapevatl`). Qualquer pessoa pode baixar, estudar, fazer *fork* e modificar o código livremente sob os termos da licença dupla escolhida.
+Este repositório oficial é mantido por **Câmara Municipal de Itapeva (`@camaraitapeva`)** e **Thiago Lima (`@camaraitapevatl`)**. Qualquer pessoa pode baixar, estudar e modificar o código para **fins não comerciais** (uso pessoal, educacional ou em órgãos públicos sem fins lucrativos), **sendo proibida a venda ou exploração comercial** sem autorização prévia dos titulares.
 
-Distribuído sob licença dupla **`MIT OR Apache-2.0`**:
-- [LICENSE-MIT](LICENSE-MIT)
-- [LICENSE-APACHE](LICENSE-APACHE)
+Distribuído sob a licença **[PolyForm Noncommercial License 1.0.0](LICENSE.md)** (`PolyForm-Noncommercial-1.0.0`).
