@@ -276,7 +276,7 @@ pub fn check_dependencies(
         detail: if ffmpeg_ok {
             format!("Encontrado em {}", ffmpeg.display())
         } else {
-            "Não encontrado localmente — será baixado automaticamente.".to_string()
+            "Não encontrado localmente - será baixado automaticamente.".to_string()
         },
     });
 
@@ -291,7 +291,7 @@ pub fn check_dependencies(
             format!("Encontrado em {}", whisper.display())
         } else {
             format!(
-                "Motor {} não encontrado — será baixado automaticamente.",
+                "Motor {} não encontrado - será baixado automaticamente.",
                 backend.short_name()
             )
         },
@@ -306,9 +306,9 @@ pub fn check_dependencies(
         detail: if model_ok {
             format!("Pronto em {}", model_path.display())
         } else if model_size > 0 {
-            "Arquivo parcial/incompleto — será retomado automaticamente.".to_string()
+            "Arquivo parcial/incompleto - será retomado automaticamente.".to_string()
         } else {
-            "Não encontrado — será baixado automaticamente.".to_string()
+            "Não encontrado - será baixado automaticamente.".to_string()
         },
     });
 
@@ -322,7 +322,7 @@ pub fn check_dependencies(
             detail: if ok {
                 "ONNX Runtime e modelo de voz prontos.".to_string()
             } else {
-                "Pacote ONNX ausente — será baixado automaticamente.".to_string()
+                "Pacote ONNX ausente - será baixado automaticamente.".to_string()
             },
         });
     }

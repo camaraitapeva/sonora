@@ -111,7 +111,7 @@ impl TranscriptionReport {
     pub fn to_plain_text(&self) -> String {
         let mut lines = vec![
             format!(
-                "=== RELATÓRIO DE TRANSCRIÇÃO — SONORA v{} ===",
+                "=== RELATÓRIO DE TRANSCRIÇÃO - SONORA v{} ===",
                 self.app_version
             ),
             format!(

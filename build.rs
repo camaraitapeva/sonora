@@ -10,7 +10,7 @@ fn main() {
             res.set("ProductName", "Sonora");
             res.set(
                 "FileDescription",
-                "Sonora — Transcritor Local de Reuniões e Sessões",
+                "Sonora - Transcritor Local de Reuniões e Sessões",
             );
             res.set("CompanyName", "Câmara Municipal de Itapeva");
             res.set(

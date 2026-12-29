@@ -89,10 +89,10 @@ impl WhisperModel {
 
     pub fn label(self) -> &'static str {
         match self {
-            WhisperModel::LargeV3Turbo => "Large v3 Turbo (~1.6 GB — Recomendado)",
-            WhisperModel::LargeV3 => "Large v3 (~3.1 GB — Precisão máxima)",
-            WhisperModel::Medium => "Medium (~1.5 GB — Equilíbrio)",
-            WhisperModel::Small => "Small (~466 MB — Leve / CPU modesta)",
+            WhisperModel::LargeV3Turbo => "Large v3 Turbo (~1.6 GB - Recomendado)",
+            WhisperModel::LargeV3 => "Large v3 (~3.1 GB - Precisão máxima)",
+            WhisperModel::Medium => "Medium (~1.5 GB - Equilíbrio)",
+            WhisperModel::Small => "Small (~466 MB - Leve / CPU modesta)",
         }
     }
 

@@ -26,12 +26,12 @@ impl UiText {
             concat!(
                 "Sonora v",
                 env!("CARGO_PKG_VERSION"),
-                " — Transcrição de Reuniões e Sessões"
+                " - Transcrição de Reuniões e Sessões"
             ),
             concat!(
                 "Sonora v",
                 env!("CARGO_PKG_VERSION"),
-                " — Meeting & Session Transcription"
+                " - Meeting & Session Transcription"
             ),
         )
     }
@@ -95,8 +95,8 @@ impl UiText {
 
     pub fn missing_deps_title(&self) -> &'static str {
         self.pick(
-            "Dependências auxiliares ausentes — download automático necessário:",
-            "Missing helper dependencies — automatic download required:",
+            "Dependências auxiliares ausentes - download automático necessário:",
+            "Missing helper dependencies - automatic download required:",
         )
     }
 
@@ -234,19 +234,19 @@ impl UiText {
     pub fn whisper_model_label(&self, model: WhisperModel) -> &'static str {
         match model {
             WhisperModel::LargeV3Turbo => self.pick(
-                "Large v3 Turbo (~1.6 GB — Recomendado)",
-                "Large v3 Turbo (~1.6 GB — Recommended)",
+                "Large v3 Turbo (~1.6 GB - Recomendado)",
+                "Large v3 Turbo (~1.6 GB - Recommended)",
             ),
             WhisperModel::LargeV3 => self.pick(
-                "Large v3 (~3.1 GB — Precisão máxima)",
-                "Large v3 (~3.1 GB — Maximum accuracy)",
+                "Large v3 (~3.1 GB - Precisão máxima)",
+                "Large v3 (~3.1 GB - Maximum accuracy)",
             ),
             WhisperModel::Medium => {
-                self.pick("Medium (~1.5 GB — Equilíbrio)", "Medium (~1.5 GB — Balanced)")
+                self.pick("Medium (~1.5 GB - Equilíbrio)", "Medium (~1.5 GB - Balanced)")
             }
             WhisperModel::Small => self.pick(
-                "Small (~466 MB — Leve / CPU modesta)",
-                "Small (~466 MB — Light / modest CPU)",
+                "Small (~466 MB - Leve / CPU modesta)",
+                "Small (~466 MB - Light / modest CPU)",
             ),
         }
     }
@@ -277,8 +277,8 @@ impl UiText {
 
     pub fn opt_diarization(&self) -> &'static str {
         self.pick(
-            "Identificar falantes (Locutor 1, Locutor 2... — ONNX)",
-            "Identify speakers (Speaker 1, Speaker 2... — ONNX)",
+            "Identificar falantes (Locutor 1, Locutor 2... - ONNX)",
+            "Identify speakers (Speaker 1, Speaker 2... - ONNX)",
         )
     }
 
@@ -291,8 +291,8 @@ impl UiText {
 
     pub fn opt_confidential_mode(&self) -> &'static str {
         self.pick(
-            "Modo Sigiloso (sem checkpoint em disco — ideal para Sessões Secretas)",
-            "Confidential Mode (no disk checkpoint — ideal for Closed Sessions)",
+            "Modo Sigiloso (sem checkpoint em disco - ideal para Sessões Secretas)",
+            "Confidential Mode (no disk checkpoint - ideal for Closed Sessions)",
         )
     }
 

@@ -1,8 +1,8 @@
 use crate::core::types::{fold_ascii_lower, fold_char_ascii, TranscriptSegment};
 
-/// Catálogo oficial das 82 localidades de Itapeva (SP) — Zona Urbana e Zona Rural.
+/// Catálogo oficial das 82 localidades de Itapeva (SP) - Zona Urbana e Zona Rural.
 pub const ITAPEVA_OFFICIAL_LOCALITIES: &[&str] = &[
-    // Zona Urbana — Bairros e Vilas (17)
+    // Zona Urbana - Bairros e Vilas (17)
     "Bairro de Cima",
     "Vila Aparecida",
     "Vila Bom Jesus",
@@ -20,7 +20,7 @@ pub const ITAPEVA_OFFICIAL_LOCALITIES: &[&str] = &[
     "Vila São José",
     "Vila São Miguel",
     "Vila Sônia",
-    // Zona Urbana — Centro e Residenciais (15)
+    // Zona Urbana - Centro e Residenciais (15)
     "Central Park",
     "Centro",
     "Cidade Jardim",
@@ -36,12 +36,12 @@ pub const ITAPEVA_OFFICIAL_LOCALITIES: &[&str] = &[
     "Recanto Pilão d'Água",
     "Residencial Ouroville I",
     "Residencial Ouroville II",
-    // Zona Urbana — Conjuntos Habitacionais (4)
+    // Zona Urbana - Conjuntos Habitacionais (4)
     "Conjunto Habitacional Danilo Lucano Gimenez",
     "Conjunto Habitacional Emílio de La Rua",
     "Conjunto Habitacional Paulo VI",
     "Conjunto Habitacional São Camilo",
-    // Zona Urbana — Jardins (19)
+    // Zona Urbana - Jardins (19)
     "Jardim América",
     "Jardim Beija-Flor",
     "Jardim Belvedere",
@@ -61,7 +61,7 @@ pub const ITAPEVA_OFFICIAL_LOCALITIES: &[&str] = &[
     "Jardim Santa Marina",
     "Jardim Santa Rosa",
     "Jardim Virgínia",
-    // Zona Urbana — Parques (7)
+    // Zona Urbana - Parques (7)
     "Parque Cimentolândia",
     "Parque Longa Vida",
     "Parque Paineiras",
@@ -69,9 +69,9 @@ pub const ITAPEVA_OFFICIAL_LOCALITIES: &[&str] = &[
     "Parque Residencial Itapeva",
     "Parque São Jorge",
     "Parque Vista Alegre",
-    // Zona Rural — Distrito Oficial (1)
+    // Zona Rural - Distrito Oficial (1)
     "Guarizinho",
-    // Zona Rural — Bairros e Núcleos Rurais (19)
+    // Zona Rural - Bairros e Núcleos Rurais (19)
     "Agrovila",
     "Alto da Colônia",
     "Alto do Brancal",

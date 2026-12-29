@@ -56,7 +56,7 @@ impl PresetStore {
             presets: vec![
                 default_preset(
                     "itapeva-sessao-ordinaria",
-                    "Sessão Ordinária — Itapeva",
+                    "Sessão Ordinária - Itapeva",
                     "Fases e termos regimentais de sessões ordinárias (RI Arts. 78–94).",
                     "Câmara Municipal de Itapeva, Palácio Vereador Euclides Modenezi, sessão ordinária, \
                      Expediente, Tribuna do Povo, Tema Livre, Ordem do Dia, Explicação Pessoal, \
@@ -81,7 +81,7 @@ impl PresetStore {
                 ),
                 default_preset(
                     "itapeva-comissao-1-ljr",
-                    "Comissão I — Legislação, Justiça, Redação e Leg. Participativa",
+                    "Comissão I - Legislação, Justiça, Redação e Leg. Participativa",
                     "Comissão Permanente I (RI Art. 35, I e Art. 54, I).",
                     "Comissão de Legislação, Justiça, Redação e Legislação Participativa, Itapeva, LOM, \
                      constitucionalidade, técnica legislativa, parecer, relator, emenda substitutiva, \
@@ -89,7 +89,7 @@ impl PresetStore {
                 ),
                 default_preset(
                     "itapeva-comissao-2-efeo",
-                    "Comissão II — Economia, Fiscalização e Execução Orçamentária",
+                    "Comissão II - Economia, Fiscalização e Execução Orçamentária",
                     "Comissão Permanente II (RI Art. 35, II e Art. 54, II).",
                     "Comissão de Economia, Fiscalização e Execução Orçamentária, Itapeva, PPA, LDO, LOA, \
                      Lei de Responsabilidade Fiscal, LRF, audiência bimestral, quadrimestral, Tribunal de Contas \
@@ -97,7 +97,7 @@ impl PresetStore {
                 ),
                 default_preset(
                     "itapeva-comissao-3-obras",
-                    "Comissão III — Obras, Serviços Públicos e Desenv. Urbano",
+                    "Comissão III - Obras, Serviços Públicos e Desenv. Urbano",
                     "Comissão Permanente III (RI Art. 35, III; Res. 06/2025) + topônimos urbanos raros.",
                     "Comissão de Obras, Serviços Públicos, Atividades Privadas e Desenvolvimento Urbano, \
                      Itapeva, Plano Diretor, zoneamento, habitação, regularização fundiária, terras devolutas, \
@@ -105,7 +105,7 @@ impl PresetStore {
                 ),
                 default_preset(
                     "itapeva-comissao-4-ecte",
-                    "Comissão IV — Educação, Cultura, Turismo e Esporte",
+                    "Comissão IV - Educação, Cultura, Turismo e Esporte",
                     "Comissão Permanente IV (RI Art. 35, IV e Art. 54, IV).",
                     "Comissão de Educação, Cultura, Turismo e Esporte, Itapeva, itapevense, \
                      Fundação Cultural Cícero Marques, Praça Furquim Pedroso, Camelódromo, \
@@ -113,7 +113,7 @@ impl PresetStore {
                 ),
                 default_preset(
                     "itapeva-comissao-5-sasdh",
-                    "Comissão V — Saúde, Assistência Social e Direitos Humanos",
+                    "Comissão V - Saúde, Assistência Social e Direitos Humanos",
                     "Comissão Permanente V (RI Art. 35, V e Art. 54, V).",
                     "Comissão de Saúde, Assistência Social e Direitos Humanos, Itapeva, SUS, \
                      Vigilância Sanitária, epidemiológica, Conselho Municipal de Saúde, \
@@ -121,7 +121,7 @@ impl PresetStore {
                 ),
                 default_preset(
                     "itapeva-comissao-6-aa",
-                    "Comissão VI — Agricultura e Abastecimento",
+                    "Comissão VI - Agricultura e Abastecimento",
                     "Comissão Permanente VI (RI Art. 35, VI) + distrito e localidades rurais raras.",
                     "Comissão de Agricultura e Abastecimento, Itapeva, Conselho Agrícola Municipal, \
                      hortifrutigranjeiros, cooperativas, Guarizinho, Alto do Brancal, Avencal, Capoeirão, \
@@ -129,7 +129,7 @@ impl PresetStore {
                 ),
                 default_preset(
                     "itapeva-comissao-7-ddpa",
-                    "Comissão VII — Direitos Difusos, Coletivos e Proteção Animal",
+                    "Comissão VII - Direitos Difusos, Coletivos e Proteção Animal",
                     "Comissão Permanente VII (RI Art. 35, VII e Art. 54, VII).",
                     "Comissão de Direitos Difusos e Coletivos e Proteção Animal, Itapeva, \
                      Mata do Carmo, Recanto Pilão d'Água, Canyon do Itanguá, Rio Taquari, \
@@ -279,7 +279,7 @@ mod tests {
     fn default_presets_include_all_ten_itapeva_official_templates() {
         let store = PresetStore::with_defaults();
         assert_eq!(store.presets.len(), 10);
-        for num in ["I —", "II —", "III —", "IV —", "V —", "VI —", "VII —"] {
+        for num in ["I -", "II -", "III -", "IV -", "V -", "VI -", "VII -"] {
             assert!(
                 store.presets.iter().any(|p| p.name.contains(num)),
                 "Falta comissão {}",

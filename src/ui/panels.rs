@@ -176,7 +176,7 @@ pub fn render_header_and_banner(
                         None => dp.stage_note.clone(),
                     };
                     ui.label(
-                        RichText::new(format!("{} — {} {}", dp.item_label, size_txt, speed))
+                        RichText::new(format!("{} - {} {}", dp.item_label, size_txt, speed))
                             .size(12.0)
                             .color(TEXT_MUTED),
                     );
@@ -641,7 +641,7 @@ pub fn render_execution_and_report(
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_else(|| p.file_path.display().to_string());
             ui.label(
-                RichText::new(format!("{} — {}", file_label, t.stage_label(&p.stage)))
+                RichText::new(format!("{} - {}", file_label, t.stage_label(&p.stage)))
                     .strong()
                     .color(TEXT_PRIMARY),
             );
