@@ -5,7 +5,10 @@ use crate::core::diarization::diarize_segments;
 use crate::core::export::export_all;
 use crate::core::hardware::recommended_threads;
 use crate::core::report::{ReportInput, TranscriptionReport};
-use crate::core::security::{restrict_dir_permissions, TempDirGuard};
+use crate::core::security::{
+    restrict_dir_permissions, set_confidential_logging, verify_managed_binary, zeroize_segments,
+    TempDirGuard,
+};
 use crate::core::types::{
     ComputeBackend, EtaEstimator, JobProgress, Language, OutputConfig, PipelineStage,
     ResourceProfile, WhisperModel,
@@ -154,11 +157,18 @@ fn process_single_file(
         }));
     };
 
+    set_confidential_logging(config.confidential_mode);
     emit(&mut eta, PipelineStage::Inspecting, None);
+    let manifest_path = config.paths.integrity_manifest_file();
     let ffmpeg = config.paths.ffmpeg_binary();
     let ffprobe = config.paths.ffprobe_binary();
     let whisper_cli = config.paths.whisper_cli_binary();
     let model_path = config.paths.whisper_model_path(config.model);
+
+    for bin in [&ffmpeg, &ffprobe, &whisper_cli, &model_path] {
+        verify_managed_binary(&config.paths.root_dir, &manifest_path, bin)
+            .map_err(|e| JobError::Failed(e.to_string()))?;
+    }
 
     let meta = probe_media(&ffprobe, file_path).map_err(|e| JobError::Failed(e.to_string()))?;
     let key = compute_checkpoint_key(file_path, config.model, config.language)
@@ -284,65 +294,81 @@ fn process_single_file(
 
     let transcribe_time_secs = transcribe_start.elapsed().as_secs_f64();
     let mut segments = checkpoint.merged_segments();
-
-    if config.output_config.normalize_itapeva_toponyms {
-        let _ = crate::core::toponyms::normalize_segments(&mut segments);
+    if config.confidential_mode {
+        for segs in checkpoint.completed_chunks.values_mut() {
+            zeroize_segments(segs);
+        }
+        checkpoint.completed_chunks.clear();
     }
 
-    let mut diarize_time_secs = 0.0;
-    if config.diarization_enabled {
-        emit(&mut eta, PipelineStage::Diarizing, None);
-        let d_start = Instant::now();
-        diarize_segments(
-            &full_wav,
-            &config.paths.onnxruntime_lib_path(),
-            &config.paths.diarization_embedding_model(),
-            &mut segments,
+    let finalize_res: Result<TranscriptionReport, JobError> = (|| {
+        if config.output_config.normalize_itapeva_toponyms {
+            let _ = crate::core::toponyms::normalize_segments(&mut segments);
+        }
+
+        let mut diarize_time_secs = 0.0;
+        if config.diarization_enabled {
+            emit(&mut eta, PipelineStage::Diarizing, None);
+            let ort_lib = config.paths.onnxruntime_lib_path();
+            let emb_model = config.paths.diarization_embedding_model();
+            for asset in [&ort_lib, &emb_model] {
+                verify_managed_binary(&config.paths.root_dir, &manifest_path, asset)
+                    .map_err(|e| JobError::Failed(e.to_string()))?;
+            }
+            let d_start = Instant::now();
+            diarize_segments(&full_wav, &ort_lib, &emb_model, &mut segments)
+                .map_err(|e| JobError::Failed(e.to_string()))?;
+            diarize_time_secs = d_start.elapsed().as_secs_f64();
+        }
+
+        emit(&mut eta, PipelineStage::Exporting, None);
+        let output_dir = config
+            .output_config
+            .output_dir
+            .clone()
+            .or_else(|| file_path.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| PathBuf::from("."));
+
+        let source_name = file_path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| file_path.display().to_string());
+
+        let mut report = TranscriptionReport::build(ReportInput {
+            source_file: source_name,
+            source_size_bytes: meta.file_size_bytes,
+            audio_duration_secs: meta.duration_secs,
+            extract_time_secs,
+            transcribe_time_secs,
+            diarize_time_secs,
+            backend: config.backend.clone(),
+            resource_profile: config.resource_profile,
+            threads_used: threads,
+            model: config.model,
+            language: config.language,
+            diarization_enabled: config.diarization_enabled,
+            resumed_from_checkpoint,
+            segments: &segments,
+            output_files: vec![],
+        });
+
+        let written = export_all(
+            file_path,
+            &output_dir,
+            &segments,
+            &config.output_config,
+            Some(&report),
         )
         .map_err(|e| JobError::Failed(e.to_string()))?;
-        diarize_time_secs = d_start.elapsed().as_secs_f64();
+        report.output_files = written;
+        Ok(report)
+    })();
+
+    if config.confidential_mode {
+        zeroize_segments(&mut segments);
     }
 
-    emit(&mut eta, PipelineStage::Exporting, None);
-    let output_dir = config
-        .output_config
-        .output_dir
-        .clone()
-        .or_else(|| file_path.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."));
-
-    let source_name = file_path
-        .file_name()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| file_path.display().to_string());
-
-    let mut report = TranscriptionReport::build(ReportInput {
-        source_file: source_name,
-        source_size_bytes: meta.file_size_bytes,
-        audio_duration_secs: meta.duration_secs,
-        extract_time_secs,
-        transcribe_time_secs,
-        diarize_time_secs,
-        backend: config.backend.clone(),
-        resource_profile: config.resource_profile,
-        threads_used: threads,
-        model: config.model,
-        language: config.language,
-        diarization_enabled: config.diarization_enabled,
-        resumed_from_checkpoint,
-        segments: &segments,
-        output_files: vec![],
-    });
-
-    let written = export_all(
-        file_path,
-        &output_dir,
-        &segments,
-        &config.output_config,
-        Some(&report),
-    )
-    .map_err(|e| JobError::Failed(e.to_string()))?;
-    report.output_files = written;
+    let report = finalize_res?;
 
     // Limpa checkpoint e diretório temporário após conclusão bem-sucedida.
     let _ = TranscriptionCheckpoint::remove(&config.paths.checkpoints_dir, &key);

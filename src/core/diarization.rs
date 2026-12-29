@@ -201,6 +201,8 @@ fn try_load_onnx_session(
     onnxruntime_lib: &Path,
     model_path: &Path,
 ) -> Result<ort::session::Session, DiarizationError> {
+    crate::core::security::verify_local_executable_safety(onnxruntime_lib)
+        .map_err(|e| DiarizationError::Onnx(e.to_string()))?;
     let env = ort::init_from(onnxruntime_lib)
         .map_err(|e| DiarizationError::Onnx(e.to_string()))?
         .build()

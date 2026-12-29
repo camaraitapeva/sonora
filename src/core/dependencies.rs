@@ -1,5 +1,6 @@
 use crate::core::security::{
-    restrict_dir_permissions, validate_download_url, verify_file_sha256,
+    log_security_event, record_managed_artifact, restrict_dir_permissions, validate_download_url,
+    verify_file_sha256, SecuritySeverity,
 };
 use crate::core::types::{ComputeBackend, WhisperModel};
 use directories::ProjectDirs;
@@ -108,6 +109,10 @@ impl AppPaths {
 
     pub fn settings_file(&self) -> PathBuf {
         self.config_dir.join("settings.json")
+    }
+
+    pub fn integrity_manifest_file(&self) -> PathBuf {
+        self.config_dir.join("integrity_manifest.json")
     }
 
     pub fn whisper_model_path(&self, model: WhisperModel) -> PathBuf {
@@ -389,13 +394,29 @@ where
     F: FnMut(DownloadProgress),
 {
     paths.ensure_dirs()?;
-    let redirect_policy = Policy::custom(|attempt| {
+    let manifest_path = paths.integrity_manifest_file();
+    let log_root = paths.root_dir.clone();
+    let redirect_policy = Policy::custom(move |attempt| {
         if attempt.previous().len() >= 10 {
+            log_security_event(
+                &log_root,
+                "download_url_blocked",
+                SecuritySeverity::Warning,
+                "redirect limit exceeded",
+            );
             return attempt.error("Limite de redirecionamentos excedido.");
         }
         match validate_download_url(attempt.url().as_str()) {
             Ok(_) => attempt.follow(),
-            Err(e) => attempt.error(e),
+            Err(e) => {
+                log_security_event(
+                    &log_root,
+                    "download_url_blocked",
+                    SecuritySeverity::Warning,
+                    &e.to_string(),
+                );
+                attempt.error(e)
+            }
         }
     });
     let client = Client::builder()
@@ -442,12 +463,23 @@ where
                     speed_bps: 0.0,
                     stage_note: "Extraindo ffmpeg e ffprobe...".to_string(),
                 });
-                extract_binaries_by_name(
+                let extracted = extract_binaries_by_name(
                     &archive_path,
                     &paths.bin_dir,
                     &[exe_name("ffmpeg"), exe_name("ffprobe")],
                     &item.display_name(),
-                )?;
+                )
+                .inspect_err(|e| {
+                    log_security_event(
+                        &paths.root_dir,
+                        "archive_rejected",
+                        SecuritySeverity::Warning,
+                        &e.to_string(),
+                    );
+                })?;
+                for bin in extracted {
+                    record_managed_artifact(&paths.root_dir, &manifest_path, &bin);
+                }
                 let _ = fs::remove_file(&archive_path);
             }
             DependencyItem::WhisperCli { backend } => {
@@ -468,7 +500,19 @@ where
                     speed_bps: 0.0,
                     stage_note: "Extraindo motor whisper.cpp e bibliotecas...".to_string(),
                 });
-                extract_whisper_archive(&archive_path, &paths.bin_dir, &item.display_name())?;
+                let extracted =
+                    extract_whisper_archive(&archive_path, &paths.bin_dir, &item.display_name())
+                        .inspect_err(|e| {
+                            log_security_event(
+                                &paths.root_dir,
+                                "archive_rejected",
+                                SecuritySeverity::Warning,
+                                &e.to_string(),
+                            );
+                        })?;
+                for bin in extracted {
+                    record_managed_artifact(&paths.root_dir, &manifest_path, &bin);
+                }
                 let _ = fs::remove_file(&archive_path);
             }
             DependencyItem::WhisperModel(model) => {
@@ -485,6 +529,7 @@ where
                 if size < model.min_valid_bytes() {
                     return Err(DependencyError::InvalidDownload(item.display_name()));
                 }
+                record_managed_artifact(&paths.root_dir, &manifest_path, &target);
             }
             DependencyItem::DiarizationBundle => {
                 let ort_url = if cfg!(target_os = "windows") {
@@ -510,17 +555,30 @@ where
                 } else {
                     vec!["libonnxruntime.so".to_string()]
                 };
-                extract_onnxruntime_lib(&ort_archive, &paths.bin_dir, &lib_names)?;
+                let extracted = extract_onnxruntime_lib(&ort_archive, &paths.bin_dir, &lib_names)
+                    .inspect_err(|e| {
+                        log_security_event(
+                            &paths.root_dir,
+                            "archive_rejected",
+                            SecuritySeverity::Warning,
+                            &e.to_string(),
+                        );
+                    })?;
+                for lib in extracted {
+                    record_managed_artifact(&paths.root_dir, &manifest_path, &lib);
+                }
                 let _ = fs::remove_file(&ort_archive);
 
+                let emb_path = paths.diarization_embedding_model();
                 download_file_resumable(
                     &client,
                     DIARIZATION_EMBEDDING_URL,
-                    &paths.diarization_embedding_model(),
+                    &emb_path,
                     "Modelo ONNX de identificação de voz",
                     cancel,
                     &mut on_progress,
                 )?;
+                record_managed_artifact(&paths.root_dir, &manifest_path, &emb_path);
             }
         }
     }
@@ -740,7 +798,7 @@ fn extract_matching_entries<F>(
     bin_dir: &Path,
     label: &str,
     target_name_for: F,
-) -> Result<(), DependencyError>
+) -> Result<Vec<PathBuf>, DependencyError>
 where
     F: FnMut(&str) -> Option<String>,
 {
@@ -761,12 +819,13 @@ fn extract_matching_entries_with_limits<F>(
     max_file_bytes: u64,
     max_archive_bytes: u64,
     mut target_name_for: F,
-) -> Result<(), DependencyError>
+) -> Result<Vec<PathBuf>, DependencyError>
 where
     F: FnMut(&str) -> Option<String>,
 {
     fs::create_dir_all(bin_dir)?;
     let mut remaining = max_archive_bytes;
+    let mut extracted = Vec::new();
     let lower = archive_path.to_string_lossy().to_lowercase();
     if lower.ends_with(".zip") {
         let file = File::open(archive_path)?;
@@ -793,30 +852,31 @@ where
                 let target = bin_dir.join(out_name);
                 copy_limited(&mut entry, &target, max_file_bytes, &mut remaining, label)?;
                 set_executable(&target);
+                extracted.push(target);
             }
         }
     } else if lower.ends_with(".tar.xz") {
         let file = File::open(archive_path)?;
-        extract_tar_matching(
+        extracted.extend(extract_tar_matching(
             xz2::read::XzDecoder::new(file),
             bin_dir,
             label,
             max_file_bytes,
             &mut remaining,
             target_name_for,
-        )?;
+        )?);
     } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
         let file = File::open(archive_path)?;
-        extract_tar_matching(
+        extracted.extend(extract_tar_matching(
             flate2::read::GzDecoder::new(file),
             bin_dir,
             label,
             max_file_bytes,
             &mut remaining,
             target_name_for,
-        )?;
+        )?);
     }
-    Ok(())
+    Ok(extracted)
 }
 
 fn extract_tar_matching<R: Read, F>(
@@ -826,11 +886,12 @@ fn extract_tar_matching<R: Read, F>(
     max_file_bytes: u64,
     remaining_archive_bytes: &mut u64,
     mut target_name_for: F,
-) -> Result<(), DependencyError>
+) -> Result<Vec<PathBuf>, DependencyError>
 where
     F: FnMut(&str) -> Option<String>,
 {
     let mut archive = tar::Archive::new(reader);
+    let mut extracted = Vec::new();
     let entries = archive.entries().map_err(|e| DependencyError::Extract {
         item: label.to_string(),
         message: e.to_string(),
@@ -862,9 +923,10 @@ where
                 label,
             )?;
             set_executable(&target);
+            extracted.push(target);
         }
     }
-    Ok(())
+    Ok(extracted)
 }
 
 fn extract_binaries_by_name(
@@ -872,7 +934,7 @@ fn extract_binaries_by_name(
     bin_dir: &Path,
     wanted_names: &[String],
     label: &str,
-) -> Result<(), DependencyError> {
+) -> Result<Vec<PathBuf>, DependencyError> {
     extract_matching_entries(archive_path, bin_dir, label, |fname| {
         wanted_names
             .iter()
@@ -885,7 +947,7 @@ fn extract_whisper_archive(
     archive_path: &Path,
     bin_dir: &Path,
     label: &str,
-) -> Result<(), DependencyError> {
+) -> Result<Vec<PathBuf>, DependencyError> {
     extract_matching_entries(archive_path, bin_dir, label, |fname| {
         let fl = fname.to_lowercase();
         let keep = fl == "whisper-cli"
@@ -900,7 +962,7 @@ fn extract_onnxruntime_lib(
     archive_path: &Path,
     bin_dir: &Path,
     wanted: &[String],
-) -> Result<(), DependencyError> {
+) -> Result<Vec<PathBuf>, DependencyError> {
     extract_matching_entries(archive_path, bin_dir, "ONNX Runtime", |fname| {
         if wanted.iter().any(|w| w.eq_ignore_ascii_case(fname)) {
             return Some(fname.to_string());
@@ -916,11 +978,7 @@ fn extract_onnxruntime_lib(
 #[cfg(unix)]
 fn set_executable(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
-    if let Ok(meta) = fs::metadata(path) {
-        let mut perms = meta.permissions();
-        perms.set_mode(perms.mode() | 0o755);
-        let _ = fs::set_permissions(path, perms);
-    }
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o755));
 }
 
 #[cfg(not(unix))]
