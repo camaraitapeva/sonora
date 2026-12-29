@@ -46,15 +46,13 @@ const WIDE_LAYOUT_BREAKPOINT: f32 = 1200.0;
 const HEADER_CONTROL_HEIGHT: f32 = 26.0;
 
 fn render_header_title(ui: &mut Ui) {
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("SONORA")
-                .size(21.0)
-                .strong()
-                .color(TEXT_PRIMARY),
-        );
-        badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), TEXT_MUTED);
-    });
+    ui.label(
+        RichText::new("SONORA")
+            .size(21.0)
+            .strong()
+            .color(TEXT_PRIMARY),
+    );
+    badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), TEXT_MUTED);
 }
 
 fn centered_label(ui: &mut Ui, text: &str) {
@@ -189,14 +187,12 @@ pub fn render_header_and_banner(
             let left_w = (avail - right_w - 16.0).max(320.0);
             ui.horizontal(|ui| {
                 ui.allocate_ui_with_layout(
-                    egui::vec2(left_w, 0.0),
+                    egui::vec2(left_w, HEADER_CONTROL_HEIGHT),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
                         render_header_title(ui);
-                        ui.add_space(10.0);
-                        ui.horizontal_wrapped(|ui| {
-                            render_header_badges(ui, t, hardware);
-                        });
+                        ui.add_space(6.0);
+                        render_header_badges(ui, t, hardware);
                     },
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

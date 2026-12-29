@@ -24,7 +24,7 @@ pub const FFMPEG_WINDOWS_URL: &str =
     "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
 
 pub const WHISPER_RELEASES_API: &str =
-    "https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest";
+    "https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=15";
 
 // Modelos e runtime compactos e públicos de diarização (ONNX compatíveis com ONNX Runtime).
 pub const DIARIZATION_EMBEDDING_URL: &str =
@@ -289,6 +289,9 @@ pub fn check_dependencies(
         installed: whisper_ok,
         detail: if whisper_ok {
             format!("Encontrado em {}", whisper.display())
+        } else if cfg!(target_os = "windows") && matches!(backend, ComputeBackend::Vulkan { .. }) {
+            "Motor Vulkan não encontrado - baixará build Vulkan oficial ou pacote x64 padrão (CPU)."
+                .to_string()
         } else {
             format!(
                 "Motor {} não encontrado - será baixado automaticamente.",
@@ -363,11 +366,27 @@ pub fn select_whisper_release_asset(
     };
 
     if backend.uses_gpu() {
-        if let Some(found) = asset_names.iter().find(|(n, _)| {
-            let l = n.to_lowercase();
-            matches_os(n) && preferred_tokens.iter().any(|tok| l.contains(tok))
-        }) {
-            return Some(found.clone());
+        let mut candidates: Vec<&(String, String)> = asset_names
+            .iter()
+            .filter(|(n, _)| {
+                let l = n.to_lowercase();
+                matches_os(n) && preferred_tokens.iter().any(|tok| l.contains(tok))
+            })
+            .collect();
+        if matches!(backend, ComputeBackend::Cuda { .. }) && candidates.len() > 1 {
+            candidates.sort_by_key(|(n, _)| {
+                let l = n.to_lowercase();
+                if l.contains("cuda-12") || l.contains("cublas-12") {
+                    0u8
+                } else if l.contains("cuda-13") || l.contains("cublas-13") {
+                    1u8
+                } else {
+                    2u8
+                }
+            });
+        }
+        if let Some(found) = candidates.first() {
+            return Some((*found).clone());
         }
     }
     asset_names
@@ -381,6 +400,39 @@ pub fn select_whisper_release_asset(
                 && !l.contains("blas")
         })
         .cloned()
+}
+
+/// Percorre as releases em ordem (mais recente primeiro), ignorando rascunhos
+/// e releases sem binários anexados (ex.: tags source-only).
+pub fn select_whisper_asset_from_releases(
+    releases: &[serde_json::Value],
+    target_os: &str,
+    backend: &ComputeBackend,
+) -> Option<(String, String)> {
+    for release in releases {
+        if release["draft"].as_bool().unwrap_or(false) {
+            continue;
+        }
+        let assets: Vec<(String, String)> = release["assets"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|a| {
+                        let name = a["name"].as_str()?.to_string();
+                        let url = a["browser_download_url"].as_str()?.to_string();
+                        Some((name, url))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if assets.is_empty() {
+            continue;
+        }
+        if let Some(found) = select_whisper_release_asset(&assets, target_os, backend) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 /// Baixa e instala automaticamente todos os itens faltantes com suporte a retomada HTTP Range.
@@ -610,31 +662,22 @@ fn resolve_whisper_release_url(
         item: "whisper.cpp release API".to_string(),
         message: e.to_string(),
     })?;
-    let assets: Vec<(String, String)> = val["assets"]
-        .as_array()
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|a| {
-                    let name = a["name"].as_str()?.to_string();
-                    let url = a["browser_download_url"].as_str()?.to_string();
-                    Some((name, url))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let releases: &[serde_json::Value] = val.as_array().map(Vec::as_slice).unwrap_or(&[]);
 
     let os = if cfg!(target_os = "windows") {
         "windows"
     } else {
         "linux"
     };
-    select_whisper_release_asset(&assets, os, backend).ok_or_else(|| DependencyError::Network {
-        item: "whisper.cpp".to_string(),
-        message: format!(
-            "Nenhum pacote pré-compilado compatível encontrado para {} / {}.",
-            os,
-            backend.short_name()
-        ),
+    select_whisper_asset_from_releases(releases, os, backend).ok_or_else(|| {
+        DependencyError::Network {
+            item: "whisper.cpp".to_string(),
+            message: format!(
+                "Nenhum pacote pré-compilado compatível encontrado para {} / {}.",
+                os,
+                backend.short_name()
+            ),
+        }
     })
 }
 
@@ -1067,6 +1110,61 @@ mod tests {
                 .unwrap()
                 .0,
             "whisper-ubuntu-x64-vulkan.tar.gz"
+        );
+    }
+
+    #[test]
+    fn select_whisper_asset_skips_empty_latest_release_and_picks_b5907() {
+        let releases: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[
+                { "tag_name": "v1.9.6", "draft": false, "assets": [] },
+                {
+                    "tag_name": "b9999-draft",
+                    "draft": true,
+                    "assets": [
+                        { "name": "whisper-bin-x64.zip", "browser_download_url": "https://example/draft.zip" }
+                    ]
+                },
+                {
+                    "tag_name": "b5907",
+                    "draft": false,
+                    "assets": [
+                        { "name": "whisper-bin-ubuntu-x64.tar.gz", "browser_download_url": "https://example/ubuntu.tar.gz" },
+                        { "name": "whisper-bin-win-cuda-11.8.0-x64.zip", "browser_download_url": "https://example/cuda11.zip" },
+                        { "name": "whisper-bin-win-cuda-12.4.0-x64.zip", "browser_download_url": "https://example/cuda12.zip" },
+                        { "name": "whisper-bin-x64.zip", "browser_download_url": "https://example/win-cpu.zip" },
+                        { "name": "whisper-blas-bin-x64.zip", "browser_download_url": "https://example/win-blas.zip" }
+                    ]
+                }
+            ]"#,
+        )
+        .unwrap();
+
+        let vulkan = ComputeBackend::Vulkan {
+            device_name: "Intel(R) HD Graphics 630".to_string(),
+        };
+        let cuda = ComputeBackend::Cuda {
+            device_name: "RTX".to_string(),
+            vram_mb: 8192,
+        };
+
+        assert_eq!(
+            select_whisper_asset_from_releases(&releases, "windows", &vulkan)
+                .unwrap()
+                .0,
+            "whisper-bin-x64.zip"
+        );
+        assert_eq!(
+            select_whisper_asset_from_releases(&releases, "windows", &cuda)
+                .unwrap()
+                .0,
+            "whisper-bin-win-cuda-12.4.0-x64.zip"
+        );
+        assert_eq!(
+            select_whisper_asset_from_releases(&releases, "linux", &vulkan)
+                .unwrap()
+                .0,
+            "whisper-bin-ubuntu-x64.tar.gz"
         );
     }
 
