@@ -7,6 +7,17 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.1.8] - 2026-12-30
+
+### Adicionado
+- **Compatibilidade CUDA por versão do driver (`src/core/types.rs`, `src/core/hardware.rs`, `src/core/dependencies.rs`):** detecta a versão máxima de CUDA suportada pelo driver NVIDIA via `nvidia-smi` (`CUDA Version: X.Y`), exibe no badge do cabeçalho (ex.: `GPU CUDA 12.2: ...`) e filtra automaticamente o pacote `whisper.cpp` compatível (`cuda-11.8.0` para drivers `< 12.4`, `cuda-12.4.0` para drivers `12.4+`, `11.8.0` por padrão se versão desconhecida, ou `whisper-bin-x64.zip` se driver `< 11.8`).
+- **Fallback automático para CPU (`-ng`) em runtime (`src/core/whisper.rs`, `src/core/pipeline.rs`):** adicionado detector `is_gpu_runtime_error`; se ocorrer falha de GPU/CUDA durante a transcrição (ex.: `the provided PTX was compiled with an unsupported toolchain`, `out of memory`, erro Vulkan), o bloco atual é reexecutado automaticamente em CPU (`-ng`) sem abortar a fila, registrando o evento em `security.log` e o backend efetivo no relatório final.
+- **Botão "Reinstalar motor" (`src/core/dependencies.rs`, `src/ui/`):** disponível na janela **Bibliotecas & Modelos** para remover apenas os arquivos do motor `whisper.cpp` (preservando FFmpeg, modelos GGML e ONNX Runtime) e baixar novamente a build compatível em 1 clique.
+- **Verificador de atualizações sob demanda (`src/core/dependencies.rs`, `src/ui/`):** botão discreto **Verificar atualizações** no rodapé (zero tráfego de rede automático na inicialização), comparando versões SemVer via `https://api.github.com/repos/camaraitapeva/sonora/releases/latest` com validação HTTPS + allowlist + anti-*Open Redirect* e exibindo banner no topo com botão **Abrir download no GitHub** quando houver release mais recente.
+
+### Alterado
+- **Reutilização de cliente HTTP seguro (`src/core/dependencies.rs`):** extraído `build_secure_http_client` compartilhado entre o downloader de dependências e o verificador de atualizações.
+
 ## [0.1.7] - 2026-12-30
 
 ### Corrigido
