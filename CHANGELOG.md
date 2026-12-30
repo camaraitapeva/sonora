@@ -7,6 +7,16 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.2.0] - 2026-12-30
+
+### Alterado
+- **Refatoração completa da camada de UI (`egui-desktop-craft` - `src/ui/theme.rs`, `src/ui/panels.rs`, `src/ui/app.rs`):**
+  - **Arquitetura de painéis acoplados nativos:** `TopBottomPanel::top("top_bar")`, `TopBottomPanel::bottom("status_bar")`, `SidePanel::left("config_sidebar")` redimensionável (`300..=520 px`, padrão `360 px`) para configurações, formatos, opções e editor de glossário, e `CentralPanel` para banners contextuais, fila de arquivos, execução/progresso e relatório técnico. `egui::Window` mantido apenas para o modal curto **Bibliotecas & Modelos**.
+  - **Paleta neutra profunda e geometria nítida:** `#121316` base, `#181A1F` superfícies acopladas, `#0D0E10` inputs/wells, `#262930` bordas finas `1px`, `#2563EB` cor funcional única para foco/seleção/ação primária, cantos `CornerRadius::same(3)`/`4`, `Shadow::NONE` em janelas e espaçamento denso (`item_spacing = [6, 4]`, `button_padding = [8, 4]`).
+  - **Tipografia monoespaçada e truncamento seguro:** `.monospace()` em versões, GPU/RAM, threads, índices da fila (`01.`), tamanhos, caminhos de arquivo, percentual da barra de progresso, `Decorrido`, `ETA`, fator de velocidade e valores do relatório; `Label::new(...).truncate()` em nomes e caminhos longos; `ScrollArea::vertical().auto_shrink([false, false])` na sidebar e na fila.
+  - **Hierarquia clara de botões:** apenas 1 botão primário (`#2563EB`) por visão (**Iniciar transcrição** e **Baixar agora** no banner de dependências); demais ações são botões secundários neutros com borda `1px`.
+  - **Preservação total do core e do estado:** zero alterações em `src/core/`, structs de estado e enums de ação.
+
 ## [0.1.9] - 2026-12-30
 
 ### Adicionado
