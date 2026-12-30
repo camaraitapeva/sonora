@@ -40,6 +40,7 @@ pub enum HeaderAction {
     StartDownload,
     CancelDownload,
     RefreshDeps,
+    ReinstallWhisperEngine,
 }
 
 const WIDE_LAYOUT_BREAKPOINT: f32 = 1200.0;
@@ -989,6 +990,61 @@ pub fn render_execution_and_report(
     action
 }
 
+pub enum UpdateStatus {
+    Idle,
+    Checking,
+    UpToDate(String),
+    Available { version: String, url: String },
+    Error(String),
+}
+
+pub enum FooterAction {
+    None,
+    CheckUpdates,
+    OpenUpdateUrl(String),
+    DismissUpdate,
+}
+
+/// Banner informativo discreto no topo exibido apenas quando houver versão mais recente.
+pub fn render_update_banner(ui: &mut Ui, t: &UiText, status: &UpdateStatus) -> FooterAction {
+    let mut action = FooterAction::None;
+    if let UpdateStatus::Available { version, url } = status {
+        banner_frame(ACCENT_BLUE).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let spacing = ui.spacing_mut();
+                spacing.interact_size.y = CONTROL_HEIGHT;
+                spacing.button_padding = egui::vec2(10.0, 4.0);
+                spacing.item_spacing = egui::vec2(8.0, 6.0);
+
+                centered_rich_label(
+                    ui,
+                    RichText::new(t.update_available_title(version))
+                        .size(12.5)
+                        .strong()
+                        .color(ACCENT_BLUE),
+                    CONTROL_HEIGHT,
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(action_button("X", CONTROL_HEIGHT)).clicked() {
+                        action = FooterAction::DismissUpdate;
+                    }
+                    if ui
+                        .add(action_button(
+                            RichText::new(t.open_download_btn()).strong(),
+                            CONTROL_HEIGHT,
+                        ))
+                        .clicked()
+                    {
+                        action = FooterAction::OpenUpdateUrl(url.clone());
+                    }
+                });
+            });
+        });
+    }
+    action
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn render_dependencies_window(
     ctx: &egui::Context,
     t: &UiText,
@@ -996,6 +1052,7 @@ pub fn render_dependencies_window(
     paths: &AppPaths,
     deps: &DependencyStatusReport,
     downloading: bool,
+    busy: bool,
 ) -> Option<HeaderAction> {
     let mut action = None;
     egui::Window::new(t.deps_window_title())
@@ -1030,14 +1087,33 @@ pub fn render_dependencies_window(
                 ui.add_space(4.0);
             }
             ui.separator();
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                let spacing = ui.spacing_mut();
+                spacing.interact_size.y = CONTROL_HEIGHT;
+                spacing.button_padding = egui::vec2(10.0, 4.0);
+                spacing.item_spacing = egui::vec2(8.0, 6.0);
+
                 if !deps.all_ready()
                     && !downloading
-                    && ui.button(t.download_missing_btn()).clicked()
+                    && ui
+                        .add(action_button(t.download_missing_btn(), CONTROL_HEIGHT))
+                        .clicked()
                 {
                     action = Some(HeaderAction::StartDownload);
                 }
-                if ui.button(t.recheck_btn()).clicked() {
+                if ui
+                    .add_enabled(
+                        !downloading && !busy,
+                        action_button(t.reinstall_engine_btn(), CONTROL_HEIGHT),
+                    )
+                    .clicked()
+                {
+                    action = Some(HeaderAction::ReinstallWhisperEngine);
+                }
+                if ui
+                    .add(action_button(t.recheck_btn(), CONTROL_HEIGHT))
+                    .clicked()
+                {
                     action = Some(HeaderAction::RefreshDeps);
                 }
             });
@@ -1052,12 +1128,14 @@ fn render_camara_logo(ui: &mut Ui, logo: &egui::TextureHandle, max_height: f32) 
     ui.add(egui::Image::new((logo.id(), draw_size)));
 }
 
-/// Rodapé discreto com versão, subtítulo e logo institucional da Câmara Municipal de Itapeva.
+/// Rodapé discreto com versão, subtítulo, verificação manual de atualizações e logo da Câmara.
 pub fn render_branding_footer(
     ui: &mut Ui,
     t: &UiText,
     camara_logo: Option<&egui::TextureHandle>,
-) {
+    update_status: &UpdateStatus,
+) -> FooterAction {
+    let mut action = FooterAction::None;
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), FOOTER_HEIGHT),
         egui::Layout::left_to_right(egui::Align::Center),
@@ -1073,6 +1151,55 @@ pub fn render_branding_footer(
                 .color(TEXT_MUTED),
                 FOOTER_HEIGHT,
             );
+            ui.add_space(10.0);
+            {
+                let spacing = ui.spacing_mut();
+                spacing.interact_size.y = 22.0;
+                spacing.button_padding = egui::vec2(8.0, 2.0);
+                let checking = matches!(update_status, UpdateStatus::Checking);
+                if ui
+                    .add_enabled(
+                        !checking,
+                        action_button(RichText::new(t.check_updates_btn()).size(11.0), 22.0),
+                    )
+                    .clicked()
+                {
+                    action = FooterAction::CheckUpdates;
+                }
+            }
+            match update_status {
+                UpdateStatus::Idle | UpdateStatus::Available { .. } => {}
+                UpdateStatus::Checking => {
+                    ui.add_space(6.0);
+                    centered_rich_label(
+                        ui,
+                        RichText::new(t.checking_updates_label())
+                            .size(11.0)
+                            .color(TEXT_MUTED),
+                        FOOTER_HEIGHT,
+                    );
+                }
+                UpdateStatus::UpToDate(ver) => {
+                    ui.add_space(6.0);
+                    centered_rich_label(
+                        ui,
+                        RichText::new(t.up_to_date_label(ver))
+                            .size(11.0)
+                            .color(ACCENT_EMERALD),
+                        FOOTER_HEIGHT,
+                    );
+                }
+                UpdateStatus::Error(err) => {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(t.update_check_error_label())
+                            .size(11.0)
+                            .color(ACCENT_AMBER),
+                    )
+                    .on_hover_text(err);
+                }
+            }
+
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(logo) = camara_logo {
                     render_camara_logo(ui, logo, FOOTER_HEIGHT);
@@ -1088,6 +1215,7 @@ pub fn render_branding_footer(
             });
         },
     );
+    action
 }
 
 /// Tela de carregamento exibida imediatamente enquanto hardware e dependências são verificados.

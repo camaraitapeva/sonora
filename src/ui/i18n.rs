@@ -67,7 +67,13 @@ impl UiText {
             ComputeBackend::Cuda {
                 device_name,
                 vram_mb,
-            } => format!("GPU CUDA: {} ({} MB VRAM)", device_name, vram_mb),
+                cuda_version,
+            } => match cuda_version {
+                Some((maj, min)) => {
+                    format!("GPU CUDA {}.{}: {} ({} MB VRAM)", maj, min, device_name, vram_mb)
+                }
+                None => format!("GPU CUDA: {} ({} MB VRAM)", device_name, vram_mb),
+            },
             ComputeBackend::Vulkan { device_name } => format!("GPU Vulkan: {}", device_name),
             ComputeBackend::Cpu => self.cpu_backend_label().to_string(),
         }
@@ -599,6 +605,40 @@ impl UiText {
     pub fn footer_institution_label(&self) -> &'static str {
         self.pick("Câmara Municipal de Itapeva", "Itapeva City Council")
     }
+
+    pub fn reinstall_engine_btn(&self) -> &'static str {
+        self.pick("Reinstalar motor", "Reinstall engine")
+    }
+
+    pub fn check_updates_btn(&self) -> &'static str {
+        self.pick("Verificar atualizações", "Check for updates")
+    }
+
+    pub fn checking_updates_label(&self) -> &'static str {
+        self.pick("Verificando...", "Checking...")
+    }
+
+    pub fn up_to_date_label(&self, version: &str) -> String {
+        match self.lang {
+            UiLanguage::PtBr => format!("Atualizado ({})", version),
+            UiLanguage::EnUs => format!("Up to date ({})", version),
+        }
+    }
+
+    pub fn update_check_error_label(&self) -> &'static str {
+        self.pick("Erro ao verificar", "Check failed")
+    }
+
+    pub fn update_available_title(&self, version: &str) -> String {
+        match self.lang {
+            UiLanguage::PtBr => format!("Nova versão disponível: {}", version),
+            UiLanguage::EnUs => format!("New version available: {}", version),
+        }
+    }
+
+    pub fn open_download_btn(&self) -> &'static str {
+        self.pick("Abrir download no GitHub", "Open download on GitHub")
+    }
 }
 
 #[cfg(test)]
@@ -622,6 +662,10 @@ mod tests {
         );
         assert_ne!(pt.startup_loading_message(), en.startup_loading_message());
         assert_ne!(pt.footer_institution_label(), en.footer_institution_label());
+        assert_ne!(pt.reinstall_engine_btn(), en.reinstall_engine_btn());
+        assert_ne!(pt.check_updates_btn(), en.check_updates_btn());
+        assert_ne!(pt.open_download_btn(), en.open_download_btn());
+        assert_ne!(pt.up_to_date_label("v0.1.8"), en.up_to_date_label("v0.1.8"));
         assert!(pt.state_resumable(2, 5).contains("Retomável"));
         assert!(en.state_resumable(2, 5).contains("Resumable"));
         assert!(pt

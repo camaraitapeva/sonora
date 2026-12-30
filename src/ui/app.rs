@@ -1,6 +1,7 @@
 use crate::core::dependencies::{
-    check_dependencies, download_missing_dependencies, AppPaths, DependencyStatusReport,
-    DownloadProgress,
+    check_dependencies, check_sonora_update, download_missing_dependencies,
+    remove_whisper_engine_files, AppPaths, DependencyStatusReport, DownloadProgress,
+    UpdateCheckResult,
 };
 use crate::core::hardware::HardwareInfo;
 use crate::core::pipeline::{inspect_resumable_checkpoint, run_batch, BatchConfig, PipelineEvent};
@@ -13,8 +14,8 @@ use crate::ui::i18n::UiText;
 use crate::ui::panels::{
     render_branding_footer, render_config_panel, render_dependencies_window,
     render_execution_and_report, render_header_and_banner, render_queue_panel,
-    render_startup_loader, ConfigAction, ExecutionAction, HeaderAction, PresetEditorState,
-    QueueAction, QueueEntry, QueueItemState,
+    render_startup_loader, render_update_banner, ConfigAction, ExecutionAction, FooterAction,
+    HeaderAction, PresetEditorState, QueueAction, QueueEntry, QueueItemState, UpdateStatus,
 };
 use crate::ui::theme::{apply_sonora_theme, ACCENT_EMERALD, ACCENT_RED, BG_ROOT};
 use crossbeam_channel::{unbounded, Receiver};
@@ -71,6 +72,8 @@ pub struct SonoraApp {
 
     startup_rx: Option<Receiver<StartupResult>>,
     did_initial_maximize: bool,
+    update_status: UpdateStatus,
+    update_rx: Option<Receiver<Result<UpdateCheckResult, String>>>,
     app_icon_tex: Option<egui::TextureHandle>,
     camara_logo_tex: Option<egui::TextureHandle>,
 }
@@ -182,6 +185,8 @@ impl SonoraApp {
             pipeline_cancel: None,
             startup_rx: Some(startup_rx),
             did_initial_maximize: false,
+            update_status: UpdateStatus::Idle,
+            update_rx: None,
             app_icon_tex,
             camara_logo_tex,
         }
@@ -425,6 +430,60 @@ impl SonoraApp {
                 }
             }
             HeaderAction::RefreshDeps => self.refresh_dependencies(),
+            HeaderAction::ReinstallWhisperEngine => {
+                if !self.downloading && !self.running_batch {
+                    let _ = remove_whisper_engine_files(&self.paths);
+                    self.refresh_dependencies();
+                    self.start_download();
+                }
+            }
+        }
+    }
+
+    fn start_update_check(&mut self) {
+        if matches!(self.update_status, UpdateStatus::Checking) {
+            return;
+        }
+        let (tx, rx) = unbounded();
+        let log_root = self.paths.root_dir.clone();
+        self.update_status = UpdateStatus::Checking;
+        self.update_rx = Some(rx);
+        thread::spawn(move || {
+            let res = check_sonora_update(&log_root, env!("CARGO_PKG_VERSION"));
+            let _ = tx.send(res);
+        });
+    }
+
+    fn poll_update_events(&mut self) {
+        let Some(rx) = &self.update_rx else {
+            return;
+        };
+        if let Ok(res) = rx.try_recv() {
+            self.update_status = match res {
+                Ok(UpdateCheckResult::UpToDate { latest_version }) => {
+                    UpdateStatus::UpToDate(latest_version)
+                }
+                Ok(UpdateCheckResult::UpdateAvailable {
+                    latest_version,
+                    release_url,
+                }) => UpdateStatus::Available {
+                    version: latest_version,
+                    url: release_url,
+                },
+                Err(err) => UpdateStatus::Error(err),
+            };
+            self.update_rx = None;
+        }
+    }
+
+    fn handle_footer_action(&mut self, ctx: &egui::Context, action: FooterAction) {
+        match action {
+            FooterAction::None => {}
+            FooterAction::CheckUpdates => self.start_update_check(),
+            FooterAction::OpenUpdateUrl(url) => {
+                ctx.open_url(egui::OpenUrl::new_tab(url));
+            }
+            FooterAction::DismissUpdate => self.update_status = UpdateStatus::Idle,
         }
     }
 
@@ -633,8 +692,12 @@ impl eframe::App for SonoraApp {
 
         self.poll_download_events();
         self.poll_pipeline_events();
+        self.poll_update_events();
 
-        if self.running_batch || self.downloading {
+        if self.running_batch
+            || self.downloading
+            || matches!(self.update_status, UpdateStatus::Checking)
+        {
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
 
@@ -649,15 +712,22 @@ impl eframe::App for SonoraApp {
             self.add_files(dropped);
         }
 
-        egui::TopBottomPanel::bottom("branding_footer")
+        let footer_action = egui::TopBottomPanel::bottom("branding_footer")
             .frame(
                 egui::Frame::new()
                     .fill(BG_ROOT)
                     .inner_margin(egui::Margin::symmetric(14, 6)),
             )
             .show(ctx, |ui| {
-                render_branding_footer(ui, &t, self.camara_logo_tex.as_ref());
-            });
+                render_branding_footer(
+                    ui,
+                    &t,
+                    self.camara_logo_tex.as_ref(),
+                    &self.update_status,
+                )
+            })
+            .inner;
+        self.handle_footer_action(ctx, footer_action);
 
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
@@ -672,6 +742,12 @@ impl eframe::App for SonoraApp {
                     self.last_download_error.as_deref(),
                 );
                 self.handle_header_action(ctx, header_action);
+
+                if matches!(self.update_status, UpdateStatus::Available { .. }) {
+                    ui.add_space(4.0);
+                    let update_action = render_update_banner(ui, &t, &self.update_status);
+                    self.handle_footer_action(ctx, update_action);
+                }
                 ui.add_space(8.0);
 
                 let queue_action = render_queue_panel(
@@ -727,6 +803,7 @@ impl eframe::App for SonoraApp {
                 &self.paths,
                 &self.deps_report,
                 self.downloading,
+                self.running_batch,
             );
             self.show_deps_window = open;
             if let Some(a) = action {
