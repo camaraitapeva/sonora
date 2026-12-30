@@ -116,6 +116,7 @@ impl SonoraApp {
         };
 
         let output_config = OutputConfig {
+            output_dir: settings.output_dir.filter(|p| p.is_dir()),
             mark_legislative_phases: settings.mark_legislative_phases,
             normalize_itapeva_toponyms: settings.normalize_itapeva_toponyms,
             ..OutputConfig::default()
@@ -205,6 +206,7 @@ impl SonoraApp {
             mark_legislative_phases: self.output_config.mark_legislative_phases,
             normalize_itapeva_toponyms: self.output_config.normalize_itapeva_toponyms,
             selected_preset_id: self.preset_editor.selected_preset_id.clone(),
+            output_dir: self.output_config.output_dir.clone(),
         };
         let _ = settings.save_atomic(&self.paths.settings_file());
     }
@@ -502,9 +504,13 @@ impl SonoraApp {
             QueueAction::PickOutputDir => {
                 if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                     self.output_config.output_dir = Some(dir);
+                    self.save_settings();
                 }
             }
-            QueueAction::ClearOutputDir => self.output_config.output_dir = None,
+            QueueAction::ClearOutputDir => {
+                self.output_config.output_dir = None;
+                self.save_settings();
+            }
             QueueAction::ClearFinished => {
                 if self.confidential_mode {
                     self.zeroize_cached_reports();

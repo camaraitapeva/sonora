@@ -70,6 +70,19 @@ fn action_button<'a>(text: impl Into<egui::WidgetText>, height: f32) -> egui::Bu
     egui::Button::new(text).min_size(egui::vec2(0.0, height))
 }
 
+fn styled_progress_bar(frac: f32, animate: bool) -> ProgressBar {
+    let clamped = frac.clamp(0.0, 1.0);
+    ProgressBar::new(clamped)
+        .fill(ACCENT_BLUE)
+        .desired_height(20.0)
+        .animate(animate)
+        .text(
+            RichText::new(format!("{:.0}%", clamped * 100.0))
+                .strong()
+                .color(Color32::WHITE),
+        )
+}
+
 fn render_header_title(ui: &mut Ui) {
     centered_rich_label(
         ui,
@@ -282,7 +295,7 @@ pub fn render_header_and_banner(
                             .size(12.0)
                             .color(TEXT_MUTED),
                     );
-                    ui.add(ProgressBar::new(frac).animate(true).show_percentage());
+                    ui.add(styled_progress_bar(frac, true));
                 }
             } else {
                 let missing = deps.missing_items();
@@ -448,57 +461,87 @@ pub fn render_queue_panel(
                             .file_name()
                             .map(|s| s.to_string_lossy().to_string())
                             .unwrap_or_else(|| entry.path.display().to_string());
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("{}.", idx + 1)).color(TEXT_MUTED));
-                            ui.label(RichText::new(name).strong());
-                            ui.label(
-                                RichText::new(format!("({})", format_bytes(entry.size_bytes)))
-                                    .size(11.5)
-                                    .color(TEXT_MUTED),
-                            );
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(ui.available_width(), CONTROL_HEIGHT),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                let spacing = ui.spacing_mut();
+                                spacing.interact_size.y = 22.0;
+                                spacing.button_padding = egui::vec2(8.0, 2.0);
+                                spacing.item_spacing = egui::vec2(8.0, 4.0);
 
-                            match &entry.state {
-                                QueueItemState::Pending => badge(ui, t.state_pending(), TEXT_MUTED),
-                                QueueItemState::Resumable { done, total } => {
-                                    badge(ui, &t.state_resumable(*done, *total), ACCENT_AMBER)
-                                }
-                                QueueItemState::Processing => {
-                                    badge(ui, t.state_processing(), ACCENT_BLUE)
-                                }
-                                QueueItemState::Completed(_) => {
-                                    badge(ui, t.state_completed(), ACCENT_EMERALD);
-                                    if ui.small_button(t.view_report_btn()).clicked() {
-                                        action = QueueAction::SelectReport(idx);
+                                centered_rich_label(
+                                    ui,
+                                    RichText::new(format!("{}.", idx + 1)).color(TEXT_MUTED),
+                                    CONTROL_HEIGHT,
+                                );
+                                centered_rich_label(
+                                    ui,
+                                    RichText::new(name).strong().color(TEXT_PRIMARY),
+                                    CONTROL_HEIGHT,
+                                );
+                                centered_rich_label(
+                                    ui,
+                                    RichText::new(format!("({})", format_bytes(entry.size_bytes)))
+                                        .size(11.5)
+                                        .color(TEXT_MUTED),
+                                    CONTROL_HEIGHT,
+                                );
+
+                                match &entry.state {
+                                    QueueItemState::Pending => {
+                                        badge(ui, t.state_pending(), TEXT_MUTED)
+                                    }
+                                    QueueItemState::Resumable { done, total } => {
+                                        badge(ui, &t.state_resumable(*done, *total), ACCENT_AMBER)
+                                    }
+                                    QueueItemState::Processing => {
+                                        badge(ui, t.state_processing(), ACCENT_BLUE)
+                                    }
+                                    QueueItemState::Completed(_) => {
+                                        badge(ui, t.state_completed(), ACCENT_EMERALD);
+                                        if ui
+                                            .add(action_button(t.view_report_btn(), 22.0))
+                                            .clicked()
+                                        {
+                                            action = QueueAction::SelectReport(idx);
+                                        }
+                                    }
+                                    QueueItemState::Failed(_) => {
+                                        badge(ui, t.state_failed(), ACCENT_RED)
+                                    }
+                                    QueueItemState::Canceled => {
+                                        badge(ui, t.state_canceled(), ACCENT_AMBER)
                                     }
                                 }
-                                QueueItemState::Failed(_) => {
-                                    badge(ui, t.state_failed(), ACCENT_RED)
-                                }
-                                QueueItemState::Canceled => {
-                                    badge(ui, t.state_canceled(), ACCENT_AMBER)
-                                }
-                            }
 
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add_enabled(!busy, egui::Button::new("X").small()).clicked() {
-                                    action = QueueAction::Remove(idx);
-                                }
-                                if idx + 1 < queue.len()
-                                    && ui
-                                        .add_enabled(!busy, egui::Button::new("↓").small())
-                                        .clicked()
-                                {
-                                    action = QueueAction::MoveDown(idx);
-                                }
-                                if idx > 0
-                                    && ui
-                                        .add_enabled(!busy, egui::Button::new("↑").small())
-                                        .clicked()
-                                {
-                                    action = QueueAction::MoveUp(idx);
-                                }
-                            });
-                        });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .add_enabled(!busy, action_button("X", 22.0))
+                                            .clicked()
+                                        {
+                                            action = QueueAction::Remove(idx);
+                                        }
+                                        if idx + 1 < queue.len()
+                                            && ui
+                                                .add_enabled(!busy, action_button("↓", 22.0))
+                                                .clicked()
+                                        {
+                                            action = QueueAction::MoveDown(idx);
+                                        }
+                                        if idx > 0
+                                            && ui
+                                                .add_enabled(!busy, action_button("↑", 22.0))
+                                                .clicked()
+                                        {
+                                            action = QueueAction::MoveUp(idx);
+                                        }
+                                    },
+                                );
+                            },
+                        );
                         if let QueueItemState::Failed(err) = &entry.state {
                             ui.label(RichText::new(err).size(11.0).color(ACCENT_RED));
                         }
@@ -841,11 +884,7 @@ pub fn render_execution_and_report(
                     .strong()
                     .color(TEXT_PRIMARY),
             );
-            ui.add(
-                ProgressBar::new((p.overall_percent / 100.0).clamp(0.0, 1.0))
-                    .show_percentage()
-                    .animate(busy),
-            );
+            ui.add(styled_progress_bar(p.overall_percent / 100.0, busy));
             ui.horizontal_wrapped(|ui| {
                 ui.label(
                     RichText::new(format!(
@@ -925,6 +964,13 @@ pub fn render_execution_and_report(
                     }
                 });
             });
+
+            if let Some(notice) = &rep.export_fallback_notice {
+                ui.add_space(6.0);
+                banner_frame(ACCENT_AMBER).show(ui, |ui| {
+                    ui.label(RichText::new(notice).size(12.0).color(ACCENT_AMBER));
+                });
+            }
 
             ui.add_space(6.0);
             egui::Grid::new("report_grid")

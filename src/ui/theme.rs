@@ -38,7 +38,7 @@ pub fn apply_sonora_theme(ctx: &egui::Context) {
     visuals.widgets.active.corner_radius = CornerRadius::same(6);
 
     visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(59, 130, 246, 90);
-    visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT_BLUE);
+    visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
 
     ctx.set_visuals(visuals);
 
@@ -71,6 +71,11 @@ pub fn banner_frame(accent: Color32) -> egui::Frame {
 }
 
 pub fn badge(ui: &mut egui::Ui, label: &str, color: Color32) {
+    let text_color = if color == ACCENT_BLUE {
+        Color32::from_rgb(147, 197, 253)
+    } else {
+        color
+    };
     let frame = egui::Frame::new()
         .fill(Color32::from_rgba_unmultiplied(
             color.r(),
@@ -82,6 +87,11 @@ pub fn badge(ui: &mut egui::Ui, label: &str, color: Color32) {
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::symmetric(10, 4));
     frame.show(ui, |ui| {
-        ui.label(egui::RichText::new(label).size(11.5).color(color).strong());
+        ui.label(
+            egui::RichText::new(label)
+                .size(11.5)
+                .color(text_color)
+                .strong(),
+        );
     });
 }
