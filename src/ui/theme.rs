@@ -123,7 +123,7 @@ pub fn badge(ui: &mut egui::Ui, label: &str, color: Color32) {
     badge_text(ui, egui::RichText::new(label), color);
 }
 
-/// Badge técnico que aceita `RichText` (ex.: `.monospace()` para versões/RAM/GPU).
+/// Badge técnico que aceita `RichText` na fonte sans-serif padrão.
 pub fn badge_text(ui: &mut egui::Ui, rich: egui::RichText, color: Color32) {
     let text_color = if color == ACCENT_BLUE {
         ACCENT_BLUE_TEXT

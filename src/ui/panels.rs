@@ -155,7 +155,6 @@ fn styled_progress_bar(frac: f32, animate: bool) -> ProgressBar {
         .animate(animate)
         .text(
             RichText::new(format!("{:.0}%", clamped * 100.0))
-                .monospace()
                 .strong()
                 .size(11.0)
                 .color(Color32::WHITE),
@@ -173,7 +172,7 @@ fn render_header_title(ui: &mut Ui) {
     );
     badge_text(
         ui,
-        RichText::new(concat!("v", env!("CARGO_PKG_VERSION"))).monospace(),
+        RichText::new(concat!("v", env!("CARGO_PKG_VERSION"))),
         TEXT_MUTED,
     );
 }
@@ -186,7 +185,7 @@ fn render_header_badges(ui: &mut Ui, t: &UiText, hardware: &HardwareInfo) {
     };
     badge_text(
         ui,
-        RichText::new(t.backend_label(&hardware.recommended_backend)).monospace(),
+        RichText::new(t.backend_label(&hardware.recommended_backend)),
         gpu_color,
     );
     badge_text(
@@ -195,8 +194,7 @@ fn render_header_badges(ui: &mut Ui, t: &UiText, hardware: &HardwareInfo) {
             "RAM {} / {}",
             format_bytes(hardware.available_ram_mb * 1024 * 1024),
             format_bytes(hardware.total_ram_mb * 1024 * 1024)
-        ))
-        .monospace(),
+        )),
         TEXT_MUTED,
     );
 }
@@ -217,9 +215,12 @@ fn render_header_controls_inner(
     let mut selected_profile = profile;
     egui::ComboBox::from_id_salt("resource_profile_combo")
         .selected_text(
-            RichText::new(format!("{} ({} thr)", t.resource_profile_label(profile), threads))
-                .monospace()
-                .size(11.5),
+            RichText::new(format!(
+                "{} ({} thr)",
+                t.resource_profile_label(profile),
+                threads
+            ))
+            .size(11.5),
         )
         .show_ui(ui, |ui| {
             for p in ResourceProfile::ALL {
@@ -245,11 +246,7 @@ fn render_header_controls_inner(
     centered_label(ui, t.ui_lang_label(), CONTROL_HEIGHT);
     let mut selected_ui_lang = t.lang;
     egui::ComboBox::from_id_salt("ui_lang_combo")
-        .selected_text(
-            RichText::new(selected_ui_lang.short_label())
-                .monospace()
-                .size(11.5),
-        )
+        .selected_text(RichText::new(selected_ui_lang.short_label()).size(11.5))
         .width(68.0)
         .show_ui(ui, |ui| {
             for l in UiLanguage::ALL {
@@ -410,7 +407,6 @@ pub fn render_dependency_banner(
                 ui.add(
                     egui::Label::new(
                         RichText::new(format!("{} - {} {}", dp.item_label, size_txt, speed))
-                            .monospace()
                             .size(11.0)
                             .color(TEXT_MUTED),
                     )
@@ -442,7 +438,6 @@ pub fn render_dependency_banner(
                         ui.add(
                             egui::Label::new(
                                 RichText::new(format!("{} {}", t.last_error_prefix(), err))
-                                    .monospace()
                                     .size(11.0)
                                     .color(ACCENT_RED),
                             )
@@ -475,7 +470,6 @@ pub fn render_update_banner(ui: &mut Ui, t: &UiText, status: &UpdateStatus) -> F
                     centered_rich_label(
                         ui,
                         RichText::new(t.update_available_title(version))
-                            .monospace()
                             .size(11.5)
                             .strong()
                             .color(Color32::from_rgb(147, 197, 253)),
@@ -537,49 +531,42 @@ pub fn render_config_panel(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.add_enabled_ui(!busy, |ui| {
-                let combo_w = (ui.available_width() - 96.0).max(140.0);
-                egui::Grid::new("cfg_grid")
-                    .num_columns(2)
-                    .spacing([10.0, 6.0])
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(t.transcription_language_label())
-                                .size(11.5)
-                                .color(TEXT_MUTED),
-                        );
-                        let prev_lang = *language;
-                        egui::ComboBox::from_id_salt("lang_combo")
-                            .selected_text(t.language_label(*language))
-                            .width(combo_w)
-                            .show_ui(ui, |ui| {
-                                for l in Language::ALL {
-                                    ui.selectable_value(language, *l, t.language_label(*l));
-                                }
-                            });
-                        if *language != prev_lang {
-                            action = ConfigAction::SettingChanged;
+                let combo_w = ui.available_width().max(180.0);
+                ui.label(
+                    RichText::new(t.transcription_language_label())
+                        .size(11.5)
+                        .color(TEXT_MUTED),
+                );
+                ui.add_space(2.0);
+                let prev_lang = *language;
+                egui::ComboBox::from_id_salt("lang_combo")
+                    .selected_text(t.language_label(*language))
+                    .width(combo_w)
+                    .show_ui(ui, |ui| {
+                        for l in Language::ALL {
+                            ui.selectable_value(language, *l, t.language_label(*l));
                         }
-                        ui.end_row();
-
-                        ui.label(
-                            RichText::new(t.model_label())
-                                .size(11.5)
-                                .color(TEXT_MUTED),
-                        );
-                        let before_model = *model;
-                        egui::ComboBox::from_id_salt("model_combo")
-                            .selected_text(t.whisper_model_label(*model))
-                            .width(combo_w)
-                            .show_ui(ui, |ui| {
-                                for m in WhisperModel::ALL {
-                                    ui.selectable_value(model, *m, t.whisper_model_label(*m));
-                                }
-                            });
-                        if *model != before_model {
-                            action = ConfigAction::ModelChanged;
-                        }
-                        ui.end_row();
                     });
+                if *language != prev_lang {
+                    action = ConfigAction::SettingChanged;
+                }
+
+                ui.add_space(6.0);
+
+                ui.label(RichText::new(t.model_label()).size(11.5).color(TEXT_MUTED));
+                ui.add_space(2.0);
+                let before_model = *model;
+                egui::ComboBox::from_id_salt("model_combo")
+                    .selected_text(t.whisper_model_label(*model))
+                    .width(combo_w)
+                    .show_ui(ui, |ui| {
+                        for m in WhisperModel::ALL {
+                            ui.selectable_value(model, *m, t.whisper_model_label(*m));
+                        }
+                    });
+                if *model != before_model {
+                    action = ConfigAction::ModelChanged;
+                }
 
                 ui.add_space(8.0);
                 ui.separator();
@@ -705,13 +692,19 @@ pub fn render_config_panel(
                     spacing.item_spacing = egui::vec2(4.0, 4.0);
 
                     if ui
-                        .add(action_button(RichText::new(t.btn_new()).size(11.0), CONTROL_HEIGHT))
+                        .add(action_button(
+                            RichText::new(t.btn_new()).size(11.0),
+                            CONTROL_HEIGHT,
+                        ))
                         .clicked()
                     {
                         action = ConfigAction::NewPreset;
                     }
                     if ui
-                        .add(action_button(RichText::new(t.btn_save()).size(11.0), CONTROL_HEIGHT))
+                        .add(action_button(
+                            RichText::new(t.btn_save()).size(11.0),
+                            CONTROL_HEIGHT,
+                        ))
                         .clicked()
                     {
                         action = ConfigAction::SavePreset;
@@ -754,12 +747,14 @@ pub fn render_config_panel(
                         .color(TEXT_PRIMARY),
                     |ui| {
                         ui.add_space(4.0);
-                        let field_w = (ui.available_width() - 80.0).max(120.0);
+                        let field_w = (ui.available_width() - 96.0).max(120.0);
                         egui::Grid::new("preset_fields_grid")
                             .num_columns(2)
                             .spacing([8.0, 6.0])
                             .show(ui, |ui| {
-                                ui.label(RichText::new(t.field_name()).size(11.5).color(TEXT_MUTED));
+                                ui.label(
+                                    RichText::new(t.field_name()).size(11.5).color(TEXT_MUTED),
+                                );
                                 ui.add(
                                     egui::TextEdit::singleline(&mut editor.name)
                                         .desired_width(field_w)
@@ -879,21 +874,16 @@ pub fn render_queue_panel(
         Some(dir) => format!("{} {}", t.output_custom_prefix(), dir.display()),
         None => t.output_same_folder().to_string(),
     };
-    ui.add(
-        egui::Label::new(
-            RichText::new(out_label)
-                .monospace()
-                .size(11.0)
-                .color(TEXT_MUTED),
-        )
-        .truncate(),
-    );
+    ui.add(egui::Label::new(RichText::new(out_label).size(11.0).color(TEXT_MUTED)).truncate());
     ui.add_space(6.0);
 
     if queue.is_empty() {
         well_frame().show(ui, |ui| {
             ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), (max_list_height - 20.0).clamp(80.0, 180.0)),
+                egui::vec2(
+                    ui.available_width(),
+                    (max_list_height - 20.0).clamp(80.0, 180.0),
+                ),
                 egui::Layout::centered_and_justified(egui::Direction::TopDown),
                 |ui| {
                     ui.label(RichText::new(t.drop_hint()).size(12.0).color(TEXT_MUTED));
@@ -931,7 +921,6 @@ pub fn render_queue_panel(
                                     centered_rich_label(
                                         ui,
                                         RichText::new(format!("{:02}.", idx + 1))
-                                            .monospace()
                                             .size(11.0)
                                             .color(TEXT_MUTED),
                                         QUEUE_ROW_HEIGHT,
@@ -945,7 +934,7 @@ pub fn render_queue_panel(
                                                 .add_enabled(
                                                     !busy,
                                                     action_button(
-                                                        RichText::new("X").monospace().size(11.0),
+                                                        RichText::new("X").size(11.0),
                                                         22.0,
                                                     ),
                                                 )
@@ -1019,7 +1008,6 @@ pub fn render_queue_panel(
                                                     "({})",
                                                     format_bytes(entry.size_bytes)
                                                 ))
-                                                .monospace()
                                                 .size(11.0)
                                                 .color(TEXT_MUTED),
                                                 QUEUE_ROW_HEIGHT,
@@ -1046,10 +1034,7 @@ pub fn render_queue_panel(
                             if let QueueItemState::Failed(err) = &entry.state {
                                 ui.add(
                                     egui::Label::new(
-                                        RichText::new(err)
-                                            .monospace()
-                                            .size(11.0)
-                                            .color(ACCENT_RED),
+                                        RichText::new(err).size(11.0).color(ACCENT_RED),
                                     )
                                     .wrap(),
                                 );
@@ -1143,7 +1128,6 @@ pub fn render_execution_and_report(
                     t.elapsed_label(),
                     format_duration_hms(p.elapsed_secs)
                 ))
-                .monospace()
                 .size(11.5)
                 .color(TEXT_MUTED),
             );
@@ -1153,14 +1137,12 @@ pub fn render_execution_and_report(
                 .unwrap_or_else(|| t.calculating().to_string());
             ui.label(
                 RichText::new(format!("{} {}", t.eta_label(), eta_text))
-                    .monospace()
                     .size(11.5)
                     .color(Color32::from_rgb(147, 197, 253)),
             );
             if let Some(rt) = p.realtime_factor {
                 ui.label(
                     RichText::new(t.speed_label(rt))
-                        .monospace()
                         .size(11.5)
                         .color(ACCENT_EMERALD),
                 );
@@ -1234,13 +1216,8 @@ pub fn render_execution_and_report(
                 ui.add_space(4.0);
                 banner_frame(ACCENT_AMBER).show(ui, |ui| {
                     ui.add(
-                        egui::Label::new(
-                            RichText::new(notice)
-                                .monospace()
-                                .size(11.0)
-                                .color(ACCENT_AMBER),
-                        )
-                        .wrap(),
+                        egui::Label::new(RichText::new(notice).size(11.0).color(ACCENT_AMBER))
+                            .wrap(),
                     );
                 });
             }
@@ -1261,7 +1238,6 @@ pub fn render_execution_and_report(
                                 rep.source_file,
                                 format_bytes(rep.source_size_bytes)
                             ))
-                            .monospace()
                             .size(11.5),
                         )
                         .truncate(),
@@ -1281,7 +1257,6 @@ pub fn render_execution_and_report(
                             rep.realtime_factor,
                             t.rep_realtime_suffix()
                         ))
-                        .monospace()
                         .size(11.5),
                     );
                     ui.end_row();
@@ -1298,7 +1273,6 @@ pub fn render_execution_and_report(
                             t.resource_profile_label(rep.resource_profile),
                             rep.threads_used
                         ))
-                        .monospace()
                         .size(11.5),
                     );
                     ui.end_row();
@@ -1314,7 +1288,6 @@ pub fn render_execution_and_report(
                             rep.model.filename(),
                             t.language_label(rep.language)
                         ))
-                        .monospace()
                         .size(11.5),
                     );
                     ui.end_row();
@@ -1328,7 +1301,6 @@ pub fn render_execution_and_report(
                             rep.diarization_enabled,
                             rep.speakers_detected,
                         ))
-                        .monospace()
                         .size(11.5),
                     );
                     ui.end_row();
@@ -1346,7 +1318,6 @@ pub fn render_execution_and_report(
                     ui.add(
                         egui::Label::new(
                             RichText::new(format!("- {}", f.display()))
-                                .monospace()
                                 .size(11.0)
                                 .color(TEXT_MUTED),
                         )
@@ -1379,10 +1350,13 @@ pub fn render_dependencies_window(
         .show(ctx, |ui| {
             ui.add(
                 egui::Label::new(
-                    RichText::new(format!("{} {}", t.data_folder_label(), paths.root_dir.display()))
-                        .monospace()
-                        .size(11.0)
-                        .color(TEXT_MUTED),
+                    RichText::new(format!(
+                        "{} {}",
+                        t.data_folder_label(),
+                        paths.root_dir.display()
+                    ))
+                    .size(11.0)
+                    .color(TEXT_MUTED),
                 )
                 .truncate(),
             );
@@ -1401,7 +1375,11 @@ pub fn render_dependencies_window(
                     };
                     badge(ui, tag, color);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(status.item.display_name()).size(12.0).strong());
+                        ui.label(
+                            RichText::new(status.item.display_name())
+                                .size(12.0)
+                                .strong(),
+                        );
                         ui.label(RichText::new(&status.detail).size(11.0).color(TEXT_MUTED));
                     });
                 });
@@ -1480,7 +1458,6 @@ pub fn render_branding_footer(
                     env!("CARGO_PKG_VERSION"),
                     t.app_subtitle()
                 ))
-                .monospace()
                 .size(11.0)
                 .color(TEXT_MUTED),
                 STATUS_BAR_HEIGHT,
@@ -1508,7 +1485,6 @@ pub fn render_branding_footer(
                     centered_rich_label(
                         ui,
                         RichText::new(t.checking_updates_label())
-                            .monospace()
                             .size(10.5)
                             .color(TEXT_MUTED),
                         STATUS_BAR_HEIGHT,
@@ -1519,7 +1495,6 @@ pub fn render_branding_footer(
                     centered_rich_label(
                         ui,
                         RichText::new(t.up_to_date_label(ver))
-                            .monospace()
                             .size(10.5)
                             .color(ACCENT_EMERALD),
                         STATUS_BAR_HEIGHT,
@@ -1529,7 +1504,6 @@ pub fn render_branding_footer(
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new(t.update_check_error_label())
-                            .monospace()
                             .size(10.5)
                             .color(ACCENT_AMBER),
                     )
@@ -1582,23 +1556,18 @@ pub fn render_startup_loader(
             );
             badge_text(
                 ui,
-                RichText::new(concat!("v", env!("CARGO_PKG_VERSION"))).monospace(),
+                RichText::new(concat!("v", env!("CARGO_PKG_VERSION"))),
                 TEXT_MUTED,
             );
         });
         ui.add_space(6.0);
-        ui.label(
-            RichText::new(t.app_subtitle())
-                .size(12.5)
-                .color(TEXT_MUTED),
-        );
+        ui.label(RichText::new(t.app_subtitle()).size(12.5).color(TEXT_MUTED));
 
         ui.add_space(20.0);
         ui.add(egui::Spinner::new().size(26.0).color(ACCENT_BLUE));
         ui.add_space(10.0);
         ui.label(
             RichText::new(t.startup_loading_message())
-                .monospace()
                 .size(12.0)
                 .color(TEXT_PRIMARY),
         );
