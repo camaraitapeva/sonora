@@ -472,6 +472,7 @@ impl UiText {
                     "Exporting files and building report...",
                 )
                 .to_string(),
+            PipelineStage::Completed => self.pick("Concluído", "Completed").to_string(),
         }
     }
 

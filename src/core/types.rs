@@ -323,6 +323,7 @@ pub enum PipelineStage {
     Transcribing { chunk: usize, total: usize, chunk_percent: f32 },
     Diarizing,
     Exporting,
+    Completed,
 }
 
 impl PipelineStage {
@@ -351,6 +352,7 @@ impl PipelineStage {
                 "Identificando falantes (diarização ONNX)...".to_string()
             }
             PipelineStage::Exporting => "Exportando arquivos e gerando relatório...".to_string(),
+            PipelineStage::Completed => "Concluído".to_string(),
         }
     }
 }

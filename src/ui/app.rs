@@ -387,6 +387,10 @@ impl SonoraApp {
                     }
                     PipelineEvent::Progress(p) => self.current_progress = Some(p),
                     PipelineEvent::JobCompleted { file_path, report } => {
+                        if report.export_fallback_notice.is_some() {
+                            self.output_config.output_dir = Some(self.paths.fallback_exports_dir());
+                            self.save_settings();
+                        }
                         if let Some(entry) = self.queue.iter_mut().find(|e| e.path == file_path) {
                             entry.state = QueueItemState::Completed(Box::new(report.clone()));
                         }

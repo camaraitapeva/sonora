@@ -148,8 +148,13 @@ fn danger_button<'a>(text: impl Into<egui::WidgetText>, height: f32) -> egui::Bu
 
 fn styled_progress_bar(frac: f32, animate: bool) -> ProgressBar {
     let clamped = frac.clamp(0.0, 1.0);
+    let fill = if clamped >= 1.0 && !animate {
+        ACCENT_EMERALD
+    } else {
+        ACCENT_BLUE
+    };
     ProgressBar::new(clamped)
-        .fill(ACCENT_BLUE)
+        .fill(fill)
         .corner_radius(CornerRadius::same(3))
         .desired_height(18.0)
         .animate(animate)
@@ -1153,64 +1158,68 @@ pub fn render_execution_and_report(
     if let Some(rep) = report {
         ui.add_space(8.0);
         section_frame().show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                let spacing = ui.spacing_mut();
-                spacing.interact_size.y = CONTROL_HEIGHT;
-                spacing.button_padding = egui::vec2(8.0, 3.0);
-                spacing.item_spacing = egui::vec2(6.0, 4.0);
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), CONTROL_HEIGHT),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    let spacing = ui.spacing_mut();
+                    spacing.interact_size.y = CONTROL_HEIGHT;
+                    spacing.button_padding = egui::vec2(8.0, 3.0);
+                    spacing.item_spacing = egui::vec2(6.0, 4.0);
 
-                centered_rich_label(
-                    ui,
-                    RichText::new(t.report_title())
-                        .size(13.0)
-                        .strong()
-                        .color(ACCENT_EMERALD),
-                    CONTROL_HEIGHT,
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(action_button(
-                            RichText::new(t.save_json_btn()).size(11.0),
-                            CONTROL_HEIGHT,
-                        ))
-                        .clicked()
-                    {
-                        action = ExecutionAction::SaveReportJson;
-                    }
-                    if ui
-                        .add(action_button(
-                            RichText::new(t.save_txt_btn()).size(11.0),
-                            CONTROL_HEIGHT,
-                        ))
-                        .clicked()
-                    {
-                        action = ExecutionAction::SaveReportTxt;
-                    }
-                    let copy_resp = ui
-                        .add_enabled(
-                            !confidential_mode,
-                            action_button(
-                                RichText::new(t.copy_report_btn()).size(11.0),
-                                CONTROL_HEIGHT,
-                            ),
-                        )
-                        .on_disabled_hover_text(t.copy_report_blocked_confidential_hint());
-                    if copy_resp.clicked() {
-                        action = ExecutionAction::CopyReport;
-                    }
-                    if let Some(dir) = rep.output_files.first().and_then(|f| f.parent()) {
+                    centered_rich_label(
+                        ui,
+                        RichText::new(t.report_title())
+                            .size(13.0)
+                            .strong()
+                            .color(ACCENT_EMERALD),
+                        CONTROL_HEIGHT,
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .add(action_button(
-                                RichText::new(t.open_folder_btn()).size(11.0),
+                                RichText::new(t.save_json_btn()).size(11.0),
                                 CONTROL_HEIGHT,
                             ))
                             .clicked()
                         {
-                            action = ExecutionAction::OpenFolder(dir.to_path_buf());
+                            action = ExecutionAction::SaveReportJson;
                         }
-                    }
-                });
-            });
+                        if ui
+                            .add(action_button(
+                                RichText::new(t.save_txt_btn()).size(11.0),
+                                CONTROL_HEIGHT,
+                            ))
+                            .clicked()
+                        {
+                            action = ExecutionAction::SaveReportTxt;
+                        }
+                        let copy_resp = ui
+                            .add_enabled(
+                                !confidential_mode,
+                                action_button(
+                                    RichText::new(t.copy_report_btn()).size(11.0),
+                                    CONTROL_HEIGHT,
+                                ),
+                            )
+                            .on_disabled_hover_text(t.copy_report_blocked_confidential_hint());
+                        if copy_resp.clicked() {
+                            action = ExecutionAction::CopyReport;
+                        }
+                        if let Some(dir) = rep.output_files.first().and_then(|f| f.parent()) {
+                            if ui
+                                .add(action_button(
+                                    RichText::new(t.open_folder_btn()).size(11.0),
+                                    CONTROL_HEIGHT,
+                                ))
+                                .clicked()
+                            {
+                                action = ExecutionAction::OpenFolder(dir.to_path_buf());
+                            }
+                        }
+                    });
+                },
+            );
 
             if let Some(notice) = &rep.export_fallback_notice {
                 ui.add_space(4.0);

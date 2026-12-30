@@ -72,6 +72,7 @@ pub fn overall_progress_fraction(stage: &PipelineStage, diarization_enabled: boo
         }
         PipelineStage::Diarizing => 0.93,
         PipelineStage::Exporting => 0.98,
+        PipelineStage::Completed => 1.0,
     }
 }
 
@@ -91,8 +92,9 @@ pub fn inspect_resumable_checkpoint(
 }
 
 /// Executa uma fila de arquivos em sequência em thread dedicada.
-pub fn run_batch(config: BatchConfig, cancel: Arc<AtomicBool>, tx: Sender<PipelineEvent>) {
-    for file_path in &config.files {
+pub fn run_batch(mut config: BatchConfig, cancel: Arc<AtomicBool>, tx: Sender<PipelineEvent>) {
+    let files = config.files.clone();
+    for file_path in &files {
         if cancel.load(Ordering::Relaxed) {
             let _ = tx.send(PipelineEvent::JobCanceled {
                 file_path: file_path.clone(),
@@ -104,6 +106,9 @@ pub fn run_batch(config: BatchConfig, cancel: Arc<AtomicBool>, tx: Sender<Pipeli
         });
         match process_single_file(&config, file_path, &cancel, &tx) {
             Ok(report) => {
+                if report.export_fallback_notice.is_some() {
+                    config.output_config.output_dir = Some(config.paths.fallback_exports_dir());
+                }
                 let _ = tx.send(PipelineEvent::JobCompleted {
                     file_path: file_path.clone(),
                     report,
@@ -393,9 +398,9 @@ fn process_single_file(
                     &format!("{} -> {}", output_dir.display(), fallback_dir.display()),
                 );
                 report.export_fallback_notice = Some(format!(
-                    "Acesso negado em '{}' (ex.: Proteção contra Ransomware / Acesso a Pastas Controladas). Arquivos salvos com segurança em '{}'.",
-                    output_dir.display(),
-                    fallback_dir.display()
+                    "Transcrição salva com segurança em '{}' (o Windows bloqueou a gravação em '{}', provavelmente por Proteção contra Ransomware). Essa pasta segura foi definida como destino padrão para as próximas transcrições.",
+                    fallback_dir.display(),
+                    output_dir.display()
                 ));
                 export_all(
                     file_path,
@@ -409,6 +414,7 @@ fn process_single_file(
             Err(err) => return Err(JobError::Failed(err.to_string())),
         };
         report.output_files = written;
+        emit(&mut eta, PipelineStage::Completed, Some(report.realtime_factor));
         Ok(report)
     })();
 
@@ -460,9 +466,10 @@ mod tests {
         );
         let p6 = overall_progress_fraction(&PipelineStage::Diarizing, true);
         let p7 = overall_progress_fraction(&PipelineStage::Exporting, true);
+        let p8 = overall_progress_fraction(&PipelineStage::Completed, true);
 
-        assert!(p1 < p2 && p2 < p3 && p3 < p4 && p4 < p5 && p5 < p6 && p6 < p7);
-        assert!(p7 <= 1.0);
+        assert!(p1 < p2 && p2 < p3 && p3 < p4 && p4 < p5 && p5 < p6 && p6 < p7 && p7 < p8);
+        assert_eq!(p8, 1.0);
     }
 
     #[test]
