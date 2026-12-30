@@ -13,11 +13,14 @@ use crate::core::types::{JobProgress, Language, OutputConfig, ResourceProfile, W
 use crate::ui::i18n::UiText;
 use crate::ui::panels::{
     render_branding_footer, render_config_panel, render_dependencies_window,
-    render_execution_and_report, render_header_and_banner, render_queue_panel,
-    render_startup_loader, render_update_banner, ConfigAction, ExecutionAction, FooterAction,
-    HeaderAction, PresetEditorState, QueueAction, QueueEntry, QueueItemState, UpdateStatus,
+    render_dependency_banner, render_execution_and_report, render_queue_panel,
+    render_startup_loader, render_top_bar, render_update_banner, ConfigAction, ExecutionAction,
+    FooterAction, HeaderAction, PresetEditorState, QueueAction, QueueEntry, QueueItemState,
+    UpdateStatus,
 };
-use crate::ui::theme::{apply_sonora_theme, ACCENT_EMERALD, ACCENT_RED, BG_ROOT};
+use crate::ui::theme::{
+    apply_sonora_theme, docked_panel_frame, ACCENT_EMERALD, ACCENT_RED, BG_ROOT,
+};
 use crossbeam_channel::{unbounded, Receiver};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -718,12 +721,18 @@ impl eframe::App for SonoraApp {
             self.add_files(dropped);
         }
 
-        let footer_action = egui::TopBottomPanel::bottom("branding_footer")
-            .frame(
-                egui::Frame::new()
-                    .fill(BG_ROOT)
-                    .inner_margin(egui::Margin::symmetric(14, 6)),
-            )
+        // 1. Barra superior acoplada (ações globais e telemetria de hardware).
+        let top_action = egui::TopBottomPanel::top("top_bar")
+            .frame(docked_panel_frame(egui::Margin::symmetric(10, 5)))
+            .show(ctx, |ui| {
+                render_top_bar(ui, &t, &self.hardware, self.resource_profile)
+            })
+            .inner;
+        self.handle_header_action(ctx, top_action);
+
+        // 2. Barra de status compacta.
+        let footer_action = egui::TopBottomPanel::bottom("status_bar")
+            .frame(docked_panel_frame(egui::Margin::symmetric(10, 3)))
             .show(ctx, |ui| {
                 render_branding_footer(
                     ui,
@@ -735,37 +744,13 @@ impl eframe::App for SonoraApp {
             .inner;
         self.handle_footer_action(ctx, footer_action);
 
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                let header_action = render_header_and_banner(
-                    ui,
-                    &t,
-                    &self.hardware,
-                    self.resource_profile,
-                    &self.deps_report,
-                    self.downloading,
-                    self.download_progress.as_ref(),
-                    self.last_download_error.as_deref(),
-                );
-                self.handle_header_action(ctx, header_action);
-
-                if matches!(self.update_status, UpdateStatus::Available { .. }) {
-                    ui.add_space(4.0);
-                    let update_action = render_update_banner(ui, &t, &self.update_status);
-                    self.handle_footer_action(ctx, update_action);
-                }
-                ui.add_space(8.0);
-
-                let queue_action = render_queue_panel(
-                    ui,
-                    &t,
-                    &self.queue,
-                    self.output_config.output_dir.as_deref(),
-                    self.running_batch,
-                );
-                self.handle_queue_action(queue_action);
-                ui.add_space(8.0);
-
+        // 3. Barra lateral esquerda redimensionável (configuração, formatos, opções e glossário).
+        egui::SidePanel::left("config_sidebar")
+            .resizable(true)
+            .default_width(360.0)
+            .width_range(300.0..=520.0)
+            .frame(docked_panel_frame(egui::Margin::same(10)))
+            .show(ctx, |ui| {
                 let config_action = render_config_panel(
                     ui,
                     &t,
@@ -780,25 +765,85 @@ impl eframe::App for SonoraApp {
                     self.running_batch,
                 );
                 self.handle_config_action(config_action);
-                ui.add_space(8.0);
-
-                let can_start = self.deps_report.all_ready()
-                    && self
-                        .queue
-                        .iter()
-                        .any(|e| !matches!(e.state, QueueItemState::Completed(_)));
-                let exec_action = render_execution_and_report(
-                    ui,
-                    &t,
-                    self.running_batch,
-                    can_start,
-                    self.confidential_mode,
-                    self.current_progress.as_ref(),
-                    self.selected_report.as_ref(),
-                );
-                self.handle_execution_action(ctx, exec_action);
             });
-        });
+
+        // 4. Área principal de trabalho (banners contextuais + fila + execução/progresso + relatório).
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(BG_ROOT)
+                    .inner_margin(egui::Margin::same(10)),
+            )
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("work_area_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let dep_action = render_dependency_banner(
+                            ui,
+                            &t,
+                            &self.deps_report,
+                            self.downloading,
+                            self.download_progress.as_ref(),
+                            self.last_download_error.as_deref(),
+                        );
+                        if !matches!(dep_action, HeaderAction::None) {
+                            self.handle_header_action(ctx, dep_action);
+                            ui.add_space(6.0);
+                        } else if !self.deps_report.all_ready()
+                            || self.downloading
+                            || self.last_download_error.is_some()
+                        {
+                            ui.add_space(6.0);
+                        }
+
+                        if matches!(self.update_status, UpdateStatus::Available { .. }) {
+                            let update_action = render_update_banner(ui, &t, &self.update_status);
+                            self.handle_footer_action(ctx, update_action);
+                            ui.add_space(6.0);
+                        }
+
+                        let avail_h = ui.available_height();
+                        let reserved_below = if self.selected_report.is_some() {
+                            330.0
+                        } else if self.current_progress.is_some() {
+                            165.0
+                        } else {
+                            90.0
+                        };
+                        let max_queue_h = (avail_h - reserved_below).clamp(110.0, 380.0);
+
+                        let queue_action = render_queue_panel(
+                            ui,
+                            &t,
+                            &self.queue,
+                            self.output_config.output_dir.as_deref(),
+                            self.running_batch,
+                            max_queue_h,
+                        );
+                        self.handle_queue_action(queue_action);
+
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(8.0);
+
+                        let can_start = self.deps_report.all_ready()
+                            && self
+                                .queue
+                                .iter()
+                                .any(|e| !matches!(e.state, QueueItemState::Completed(_)));
+                        let exec_action = render_execution_and_report(
+                            ui,
+                            &t,
+                            self.running_batch,
+                            can_start,
+                            self.confidential_mode,
+                            self.current_progress.as_ref(),
+                            self.selected_report.as_ref(),
+                        );
+                        self.handle_execution_action(ctx, exec_action);
+                    });
+            });
 
         if self.show_deps_window {
             let mut open = self.show_deps_window;
