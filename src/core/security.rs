@@ -391,6 +391,10 @@ pub fn zeroize_report(report: &mut TranscriptionReport) {
         let mut bytes = owned.into_os_string().into_encoded_bytes();
         bytes.zeroize();
     }
+    if let Some(notice) = report.export_fallback_notice.as_mut() {
+        notice.zeroize();
+    }
+    report.export_fallback_notice = None;
     report.output_files.clear();
 }
 

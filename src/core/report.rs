@@ -33,6 +33,8 @@ pub struct TranscriptionReport {
     pub char_count: usize,
     pub resumed_from_checkpoint: bool,
     pub output_files: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export_fallback_notice: Option<String>,
     pub generated_at_iso: String,
 }
 
@@ -104,6 +106,7 @@ impl TranscriptionReport {
             char_count,
             resumed_from_checkpoint: input.resumed_from_checkpoint,
             output_files: input.output_files,
+            export_fallback_notice: None,
             generated_at_iso: Utc::now().to_rfc3339(),
         }
     }
@@ -153,6 +156,9 @@ impl TranscriptionReport {
         }
         if self.resumed_from_checkpoint {
             lines.push("Retomado de checkpoint anterior: Sim".to_string());
+        }
+        if let Some(notice) = &self.export_fallback_notice {
+            lines.push(format!("Aviso de exportação: {}", notice));
         }
         if !self.output_files.is_empty() {
             lines.push("Arquivos gerados:".to_string());

@@ -125,6 +125,11 @@ impl AppPaths {
         self.whisper_models_dir.join(model.filename())
     }
 
+    /// Pasta segura de contingência fora das Pastas Controladas do Windows.
+    pub fn fallback_exports_dir(&self) -> PathBuf {
+        self.root_dir.join("transcricoes")
+    }
+
     pub fn ffmpeg_binary(&self) -> PathBuf {
         let local = self.bin_dir.join(exe_name("ffmpeg"));
         if local.exists() {

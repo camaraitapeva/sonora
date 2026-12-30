@@ -374,14 +374,40 @@ fn process_single_file(
             output_files: vec![],
         });
 
-        let written = export_all(
+        let written = match export_all(
             file_path,
             &output_dir,
             &segments,
             &config.output_config,
             Some(&report),
-        )
-        .map_err(|e| JobError::Failed(e.to_string()))?;
+        ) {
+            Ok(files) => files,
+            Err(err) if err.is_permission_denied() => {
+                let fallback_dir = config.paths.fallback_exports_dir();
+                fs::create_dir_all(&fallback_dir).map_err(|e| JobError::Failed(e.to_string()))?;
+                restrict_dir_permissions(&fallback_dir);
+                log_security_event(
+                    &config.paths.root_dir,
+                    "export_permission_denied_fallback",
+                    SecuritySeverity::Warning,
+                    &format!("{} -> {}", output_dir.display(), fallback_dir.display()),
+                );
+                report.export_fallback_notice = Some(format!(
+                    "Acesso negado em '{}' (ex.: Proteção contra Ransomware / Acesso a Pastas Controladas). Arquivos salvos com segurança em '{}'.",
+                    output_dir.display(),
+                    fallback_dir.display()
+                ));
+                export_all(
+                    file_path,
+                    &fallback_dir,
+                    &segments,
+                    &config.output_config,
+                    Some(&report),
+                )
+                .map_err(|e| JobError::Failed(e.to_string()))?
+            }
+            Err(err) => return Err(JobError::Failed(err.to_string())),
+        };
         report.output_files = written;
         Ok(report)
     })();

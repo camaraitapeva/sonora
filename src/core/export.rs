@@ -18,6 +18,13 @@ pub enum ExportError {
     Docx(String),
 }
 
+impl ExportError {
+    /// Identifica erro de acesso negado (ex.: Proteção contra Ransomware / `os error 5` no Windows).
+    pub fn is_permission_denied(&self) -> bool {
+        matches!(self, ExportError::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied)
+    }
+}
+
 struct GroupedParagraph {
     phase_heading: Option<(String, String)>, // (timestamp, label)
     speaker: Option<String>,
@@ -642,5 +649,16 @@ mod tests {
             .unwrap();
         assert!(doc_xml.contains("Índice de Fases Detectadas"));
         assert!(doc_xml.contains("Ordem do Dia"));
+    }
+
+    #[test]
+    fn export_error_identifies_permission_denied() {
+        let perm = ExportError::Io(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        let not_found = ExportError::Io(std::io::Error::from(std::io::ErrorKind::NotFound));
+        let docx = ExportError::Docx("falha docx".to_string());
+
+        assert!(perm.is_permission_denied());
+        assert!(!not_found.is_permission_denied());
+        assert!(!docx.is_permission_denied());
     }
 }

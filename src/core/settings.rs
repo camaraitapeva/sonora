@@ -4,7 +4,7 @@ use crate::core::security::{
 use crate::core::types::{Language, ResourceProfile, WhisperModel};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 /// Idioma da interface gráfica (independente do idioma da transcrição).
@@ -62,6 +62,7 @@ pub struct AppSettings {
     pub mark_legislative_phases: bool,
     pub normalize_itapeva_toponyms: bool,
     pub selected_preset_id: Option<String>,
+    pub output_dir: Option<PathBuf>,
 }
 
 impl Default for AppSettings {
@@ -77,6 +78,7 @@ impl Default for AppSettings {
             mark_legislative_phases: false,
             normalize_itapeva_toponyms: false,
             selected_preset_id: None,
+            output_dir: None,
         }
     }
 }
@@ -126,6 +128,7 @@ mod tests {
             mark_legislative_phases: true,
             normalize_itapeva_toponyms: true,
             selected_preset_id: Some("itapeva-sessao-ordinaria".to_string()),
+            output_dir: Some(dir.path().to_path_buf()),
         };
         custom.save_atomic(&file).unwrap();
         assert_eq!(AppSettings::load_or_default(&file), custom);
@@ -141,5 +144,6 @@ mod tests {
         assert_eq!(parsed.model, WhisperModel::LargeV3Turbo);
         assert!(parsed.resume_checkpoints);
         assert!(!parsed.mark_legislative_phases);
+        assert!(parsed.output_dir.is_none());
     }
 }
