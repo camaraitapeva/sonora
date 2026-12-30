@@ -7,6 +7,22 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.1.7] - 2026-12-30
+
+### Corrigido
+- **Extração de `whisper.cpp` CUDA (`src/core/dependencies.rs`):** aplicados tetos anti-*Zip Bomb* diferenciados via `whisper_extraction_limits(backend)` (`1.5 GB`/arquivo e `4.0 GB`/pacote exclusivamente para `ComputeBackend::Cuda`, mantendo `512 MB`/arquivo e `1.2 GB`/pacote para `FFmpeg`, `ONNX Runtime`, `CPU` e `Vulkan`), resolvendo a falha ao extrair `whisper-bin-win-cuda-12.4.0-x64.zip` (~701 MB compactado).
+- **Alinhamento vertical e padding da GUI (`src/ui/panels.rs`, `src/ui/theme.rs`):**
+  - **Cabeçalho superior:** nivelados `SONORA`, badges (`v0.1.7`, `GPU`, `RAM`) e bloco direito (`Recursos:`, combos, `Bibliotecas & Modelos`, `Idioma:`) na mesma altura (`BUTTON_HEIGHT = 28 px`) sem `horizontal_wrapped` no modo largo.
+  - **`Arquivos e Fila`:** título centralizado verticalmente na altura dos botões (`28 px`, padding `12x5`) com espaçamento antes e depois de `Saída:`.
+  - **`Preset de Glossário:`:** rótulo centralizado e botões `Novo`/`Salvar`/`Duplicar`/`Excluir`/`Restaurar padrões` promovidos de `small_button` para altura uniforme (`26 px`, padding `10x4`) alinhados ao `ComboBox`.
+  - **Editor de glossário:** adicionado padding interno (`Margin::symmetric(8, 6)`) em todos os `TextEdit` (`Nome:`, `Descrição:` e multilinha), rótulos centralizados em `28 px`, espaçamento entre linhas e expansão dinâmica do campo `Descrição:` (`available_width()`) para evitar cortes no texto.
+  - **Execução, relatório e rodapé:** botões padronizados (`30 px` na execução e `28 px` no relatório) e rodapé fixado em `32 px` com alinhamento central ao logo da Câmara.
+
+### Alterado
+- **Rótulo e diagnóstico de pacotes (`src/core/dependencies.rs`):** tamanho aproximado de CUDA atualizado de `~280 MB` para `~700 MB`; mensagem de erro de `copy_limited` agora exibe o nome do arquivo e o limite formatado (`format_bytes`).
+- **Padding dos badges (`src/ui/theme.rs`):** ajustado de `(9, 3)` para `(10, 4)` para proporção consistente com os controles.
+- **Documentação de segurança (`docs/SECURITY_ANALYSIS.md`):** atualizada a linha **V12** com os tetos diferenciados para CUDA.
+
 ## [0.1.6] - 2026-12-29
 
 ### Corrigido
