@@ -160,6 +160,8 @@ pub enum ComputeBackend {
     Cuda {
         device_name: String,
         vram_mb: u64,
+        #[serde(default)]
+        cuda_version: Option<(u32, u32)>,
     },
     Vulkan {
         device_name: String,
@@ -173,7 +175,13 @@ impl ComputeBackend {
             ComputeBackend::Cuda {
                 device_name,
                 vram_mb,
-            } => format!("GPU CUDA: {} ({} MB VRAM)", device_name, vram_mb),
+                cuda_version,
+            } => match cuda_version {
+                Some((maj, min)) => {
+                    format!("GPU CUDA {}.{}: {} ({} MB VRAM)", maj, min, device_name, vram_mb)
+                }
+                None => format!("GPU CUDA: {} ({} MB VRAM)", device_name, vram_mb),
+            },
             ComputeBackend::Vulkan { device_name } => format!("GPU Vulkan: {}", device_name),
             ComputeBackend::Cpu => "CPU (sem GPU aceleradora ativa)".to_string(),
         }

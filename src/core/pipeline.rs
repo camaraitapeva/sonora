@@ -6,14 +6,14 @@ use crate::core::export::export_all;
 use crate::core::hardware::recommended_threads;
 use crate::core::report::{ReportInput, TranscriptionReport};
 use crate::core::security::{
-    restrict_dir_permissions, set_confidential_logging, verify_managed_binary, zeroize_segments,
-    TempDirGuard,
+    log_security_event, restrict_dir_permissions, set_confidential_logging, verify_managed_binary,
+    zeroize_segments, SecuritySeverity, TempDirGuard,
 };
 use crate::core::types::{
     ComputeBackend, EtaEstimator, JobProgress, Language, OutputConfig, PipelineStage,
     ResourceProfile, WhisperModel,
 };
-use crate::core::whisper::{transcribe_chunk, TranscribeChunkRequest};
+use crate::core::whisper::{is_gpu_runtime_error, transcribe_chunk, TranscribeChunkRequest};
 use crossbeam_channel::Sender;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -227,7 +227,8 @@ fn process_single_file(
     });
 
     let threads = recommended_threads(config.physical_cores, config.resource_profile);
-    let use_gpu = config.backend.uses_gpu();
+    let mut use_gpu = config.backend.uses_gpu();
+    let mut effective_backend = config.backend.clone();
     let transcribe_start = Instant::now();
     let total_chunks = chunks.len();
     let mut processed_audio_ms = 0u64;
@@ -252,38 +253,59 @@ fn process_single_file(
 
         let chunk_num = chunk.index + 1;
         let chunk_dur_ms = chunk.end_ms.saturating_sub(chunk.start_ms);
-        let segs = transcribe_chunk(
-            TranscribeChunkRequest {
-                whisper_cli: &whisper_cli,
-                model_path: &model_path,
-                chunk_wav: &chunk.path,
-                work_dir: &job_work_dir,
-                chunk_index: chunk.index,
-                chunk_offset_ms: chunk.start_ms,
-                language: config.language,
-                threads,
-                glossary_prompt: &config.glossary_prompt,
-                use_gpu,
-            },
-            cancel,
-            |pct| {
-                let trans_elapsed = transcribe_start.elapsed().as_secs_f64();
-                let est_done_secs =
-                    (processed_audio_ms as f64 + chunk_dur_ms as f64 * pct as f64) / 1000.0;
-                let rt = (trans_elapsed > 0.5 && est_done_secs > 0.1)
-                    .then_some(est_done_secs / trans_elapsed);
-                emit(
-                    &mut eta,
-                    PipelineStage::Transcribing {
-                        chunk: chunk_num,
-                        total: total_chunks,
-                        chunk_percent: pct,
-                    },
-                    rt,
+        let run_chunk = |gpu_flag: bool, eta: &mut EtaEstimator| {
+            transcribe_chunk(
+                TranscribeChunkRequest {
+                    whisper_cli: &whisper_cli,
+                    model_path: &model_path,
+                    chunk_wav: &chunk.path,
+                    work_dir: &job_work_dir,
+                    chunk_index: chunk.index,
+                    chunk_offset_ms: chunk.start_ms,
+                    language: config.language,
+                    threads,
+                    glossary_prompt: &config.glossary_prompt,
+                    use_gpu: gpu_flag,
+                },
+                cancel,
+                |pct| {
+                    let trans_elapsed = transcribe_start.elapsed().as_secs_f64();
+                    let est_done_secs =
+                        (processed_audio_ms as f64 + chunk_dur_ms as f64 * pct as f64) / 1000.0;
+                    let rt = (trans_elapsed > 0.5 && est_done_secs > 0.1)
+                        .then_some(est_done_secs / trans_elapsed);
+                    emit(
+                        eta,
+                        PipelineStage::Transcribing {
+                            chunk: chunk_num,
+                            total: total_chunks,
+                            chunk_percent: pct,
+                        },
+                        rt,
+                    );
+                },
+            )
+        };
+
+        let segs = match run_chunk(use_gpu, &mut eta) {
+            Ok(s) => s,
+            Err(err)
+                if use_gpu
+                    && !cancel.load(Ordering::Relaxed)
+                    && is_gpu_runtime_error(&err.to_string()) =>
+            {
+                log_security_event(
+                    &config.paths.root_dir,
+                    "gpu_fallback_cpu",
+                    SecuritySeverity::Warning,
+                    &err.to_string(),
                 );
-            },
-        )
-        .map_err(|e| map_cancel_or_fail(e.to_string(), cancel))?;
+                use_gpu = false;
+                effective_backend = ComputeBackend::Cpu;
+                run_chunk(false, &mut eta).map_err(|e| map_cancel_or_fail(e.to_string(), cancel))?
+            }
+            Err(err) => return Err(map_cancel_or_fail(err.to_string(), cancel)),
+        };
 
         processed_audio_ms += chunk_dur_ms;
         checkpoint.record_chunk(chunk.index, segs);
@@ -341,7 +363,7 @@ fn process_single_file(
             extract_time_secs,
             transcribe_time_secs,
             diarize_time_secs,
-            backend: config.backend.clone(),
+            backend: effective_backend,
             resource_profile: config.resource_profile,
             threads_used: threads,
             model: config.model,

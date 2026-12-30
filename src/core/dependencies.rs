@@ -27,6 +27,10 @@ pub const FFMPEG_WINDOWS_URL: &str =
 
 pub const WHISPER_RELEASES_API: &str =
     "https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=15";
+pub const SONORA_LATEST_RELEASE_API: &str =
+    "https://api.github.com/repos/camaraitapeva/sonora/releases/latest";
+pub const SONORA_RELEASES_PAGE_URL: &str =
+    "https://github.com/camaraitapeva/sonora/releases/latest";
 
 // Modelos e runtime compactos e públicos de diarização (ONNX compatíveis com ONNX Runtime).
 pub const DIARIZATION_EMBEDDING_URL: &str =
@@ -335,6 +339,25 @@ pub fn check_dependencies(
     DependencyStatusReport { items }
 }
 
+/// Extrai a versão `(major, minor)` de CUDA de um nome de asset do `whisper.cpp`.
+/// Exemplos: `whisper-bin-win-cuda-12.4.0-x64.zip` -> `Some((12, 4))`,
+/// `whisper-cublas-11.8.0-bin-x64.zip` -> `Some((11, 8))`.
+pub fn parse_asset_cuda_version(asset_name: &str) -> Option<(u32, u32)> {
+    let lower = asset_name.to_ascii_lowercase();
+    for marker in ["cuda-", "cublas-"] {
+        if let Some(idx) = lower.find(marker) {
+            let rest = &lower[idx + marker.len()..];
+            let mut nums = rest
+                .split(|c: char| !c.is_ascii_digit())
+                .filter(|s| !s.is_empty());
+            let major = nums.next()?.parse::<u32>().ok()?;
+            let minor = nums.next()?.parse::<u32>().ok()?;
+            return Some((major, minor));
+        }
+    }
+    None
+}
+
 /// Seleciona a melhor URL de asset do `ggml-org/whisper.cpp` para o SO e backend informados.
 pub fn select_whisper_release_asset(
     asset_names: &[(String, String)],
@@ -375,18 +398,29 @@ pub fn select_whisper_release_asset(
                 matches_os(n) && preferred_tokens.iter().any(|tok| l.contains(tok))
             })
             .collect();
-        if matches!(backend, ComputeBackend::Cuda { .. }) && candidates.len() > 1 {
-            candidates.sort_by_key(|(n, _)| {
-                let l = n.to_lowercase();
-                if l.contains("cuda-12") || l.contains("cublas-12") {
-                    0u8
-                } else if l.contains("cuda-13") || l.contains("cublas-13") {
-                    1u8
-                } else {
-                    2u8
-                }
-            });
+
+        if let ComputeBackend::Cuda { cuda_version, .. } = backend {
+            if let Some(driver_ver) = *cuda_version {
+                // Filtra estritamente builds compilados com CUDA <= versão máxima do driver.
+                candidates.retain(|(n, _)| {
+                    parse_asset_cuda_version(n).is_some_and(|v| v <= driver_ver)
+                });
+                candidates.sort_by(|(a, _), (b, _)| {
+                    let va = parse_asset_cuda_version(a).unwrap_or((0, 0));
+                    let vb = parse_asset_cuda_version(b).unwrap_or((0, 0));
+                    vb.cmp(&va)
+                });
+            } else {
+                // Sem versão do driver: prioriza CUDA 11.8 pela maior compatibilidade com drivers antigos.
+                candidates.sort_by_key(|(n, _)| match parse_asset_cuda_version(n) {
+                    Some((11, 8)) => 0u8,
+                    Some((11, _)) => 1u8,
+                    Some((12, _)) => 2u8,
+                    _ => 3u8,
+                });
+            }
         }
+
         if let Some(found) = candidates.first() {
             return Some((*found).clone());
         }
@@ -437,19 +471,73 @@ pub fn select_whisper_asset_from_releases(
     None
 }
 
-/// Baixa e instala automaticamente todos os itens faltantes com suporte a retomada HTTP Range.
-pub fn download_missing_dependencies<F>(
-    paths: &AppPaths,
-    missing: &[DependencyItem],
-    cancel: &AtomicBool,
-    mut on_progress: F,
-) -> Result<(), DependencyError>
-where
-    F: FnMut(DownloadProgress),
-{
-    paths.ensure_dirs()?;
-    let manifest_path = paths.integrity_manifest_file();
-    let log_root = paths.root_dir.clone();
+/// Remove apenas os binários e bibliotecas do motor `whisper.cpp` em `paths.bin_dir`,
+/// preservando FFmpeg/FFprobe e ONNX Runtime.
+pub fn remove_whisper_engine_files(paths: &AppPaths) -> std::io::Result<usize> {
+    if !paths.bin_dir.is_dir() {
+        return Ok(0);
+    }
+    let mut removed = 0usize;
+    for entry in fs::read_dir(&paths.bin_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let lower = name.to_ascii_lowercase();
+        let preserved = lower.starts_with("ffmpeg")
+            || lower.starts_with("ffprobe")
+            || lower.starts_with("onnxruntime")
+            || lower.starts_with("libonnxruntime");
+        let is_engine_file = lower == "whisper-cli"
+            || lower == "whisper-cli.exe"
+            || lower.ends_with(".dll")
+            || lower.contains(".so");
+        if !preserved && is_engine_file && fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+/// Resultado da verificação manual de atualizações do Sonora no GitHub Releases.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateCheckResult {
+    UpToDate {
+        latest_version: String,
+    },
+    UpdateAvailable {
+        latest_version: String,
+        release_url: String,
+    },
+}
+
+/// Faz parsing de uma versão SemVer (`v0.1.8`, `0.1.8`, `0.1.8-beta.1`) em `(major, minor, patch)`.
+pub fn parse_semver_tuple(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+/// Retorna `true` se `latest` for estritamente maior que `current` segundo SemVer.
+pub fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_semver_tuple(current), parse_semver_tuple(latest)) {
+        (Some(c), Some(l)) => l > c,
+        _ => false,
+    }
+}
+
+fn build_secure_http_client(log_root: PathBuf, timeout_secs: u64) -> Result<Client, DependencyError> {
     let redirect_policy = Policy::custom(move |attempt| {
         if attempt.previous().len() >= 10 {
             log_security_event(
@@ -473,7 +561,7 @@ where
             }
         }
     });
-    let client = Client::builder()
+    Client::builder()
         .user_agent(concat!(
             "Sonora/",
             env!("CARGO_PKG_VERSION"),
@@ -481,13 +569,65 @@ where
         ))
         .https_only(true)
         .redirect(redirect_policy)
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(3600))
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(timeout_secs))
         .build()
         .map_err(|e| DependencyError::Network {
             item: "HTTP".to_string(),
             message: e.to_string(),
-        })?;
+        })
+}
+
+/// Consulta sob demanda a última release oficial do Sonora no GitHub.
+/// Valida `html_url` contra a allowlist HTTPS e o prefixo oficial do repositório (anti-Open Redirect).
+pub fn check_sonora_update(log_root: &Path, current_version: &str) -> Result<UpdateCheckResult, String> {
+    let client = build_secure_http_client(log_root.to_path_buf(), 20).map_err(|e| e.to_string())?;
+    let resp = client
+        .get(SONORA_LATEST_RELEASE_API)
+        .send()
+        .map_err(|e| format_reqwest_error(&e))?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let val: serde_json::Value = resp.json().map_err(|e| format_reqwest_error(&e))?;
+    let tag = val["tag_name"]
+        .as_str()
+        .ok_or_else(|| "Resposta sem campo tag_name.".to_string())?
+        .trim()
+        .to_string();
+    if is_newer_version(current_version, &tag) {
+        let candidate_url = val["html_url"].as_str().unwrap_or(SONORA_RELEASES_PAGE_URL);
+        let release_url = if validate_download_url(candidate_url).is_ok()
+            && candidate_url.starts_with("https://github.com/camaraitapeva/sonora/")
+        {
+            candidate_url.to_string()
+        } else {
+            SONORA_RELEASES_PAGE_URL.to_string()
+        };
+        Ok(UpdateCheckResult::UpdateAvailable {
+            latest_version: tag,
+            release_url,
+        })
+    } else {
+        Ok(UpdateCheckResult::UpToDate {
+            latest_version: tag,
+        })
+    }
+}
+
+/// Baixa e instala automaticamente todos os itens faltantes com suporte a retomada HTTP Range.
+pub fn download_missing_dependencies<F>(
+    paths: &AppPaths,
+    missing: &[DependencyItem],
+    cancel: &AtomicBool,
+    mut on_progress: F,
+) -> Result<(), DependencyError>
+where
+    F: FnMut(DownloadProgress),
+{
+    paths.ensure_dirs()?;
+    let manifest_path = paths.integrity_manifest_file();
+    let client = build_secure_http_client(paths.root_dir.clone(), 3600)?;
 
     for item in missing {
         if cancel.load(Ordering::Relaxed) {
@@ -1122,6 +1262,7 @@ mod tests {
         let cuda = ComputeBackend::Cuda {
             device_name: "RTX".to_string(),
             vram_mb: 8192,
+            cuda_version: Some((12, 4)),
         };
         assert_eq!(
             select_whisper_release_asset(&assets, "windows", &cuda)
@@ -1188,9 +1329,25 @@ mod tests {
         let vulkan = ComputeBackend::Vulkan {
             device_name: "Intel(R) HD Graphics 630".to_string(),
         };
-        let cuda = ComputeBackend::Cuda {
+        let cuda_124 = ComputeBackend::Cuda {
             device_name: "RTX".to_string(),
             vram_mb: 8192,
+            cuda_version: Some((12, 4)),
+        };
+        let cuda_122 = ComputeBackend::Cuda {
+            device_name: "GTX 1050 Ti".to_string(),
+            vram_mb: 4096,
+            cuda_version: Some((12, 2)),
+        };
+        let cuda_112 = ComputeBackend::Cuda {
+            device_name: "GTX Old".to_string(),
+            vram_mb: 4096,
+            cuda_version: Some((11, 2)),
+        };
+        let cuda_unknown = ComputeBackend::Cuda {
+            device_name: "GTX Unknown".to_string(),
+            vram_mb: 4096,
+            cuda_version: None,
         };
 
         assert_eq!(
@@ -1200,10 +1357,28 @@ mod tests {
             "whisper-bin-x64.zip"
         );
         assert_eq!(
-            select_whisper_asset_from_releases(&releases, "windows", &cuda)
+            select_whisper_asset_from_releases(&releases, "windows", &cuda_124)
                 .unwrap()
                 .0,
             "whisper-bin-win-cuda-12.4.0-x64.zip"
+        );
+        assert_eq!(
+            select_whisper_asset_from_releases(&releases, "windows", &cuda_122)
+                .unwrap()
+                .0,
+            "whisper-bin-win-cuda-11.8.0-x64.zip"
+        );
+        assert_eq!(
+            select_whisper_asset_from_releases(&releases, "windows", &cuda_112)
+                .unwrap()
+                .0,
+            "whisper-bin-x64.zip"
+        );
+        assert_eq!(
+            select_whisper_asset_from_releases(&releases, "windows", &cuda_unknown)
+                .unwrap()
+                .0,
+            "whisper-bin-win-cuda-11.8.0-x64.zip"
         );
         assert_eq!(
             select_whisper_asset_from_releases(&releases, "linux", &vulkan)
@@ -1211,6 +1386,60 @@ mod tests {
                 .0,
             "whisper-bin-ubuntu-x64.tar.gz"
         );
+    }
+
+    #[test]
+    fn parse_asset_cuda_version_handles_cuda_and_cublas_names() {
+        assert_eq!(
+            parse_asset_cuda_version("whisper-bin-win-cuda-12.4.0-x64.zip"),
+            Some((12, 4))
+        );
+        assert_eq!(
+            parse_asset_cuda_version("whisper-cublas-11.8.0-bin-x64.zip"),
+            Some((11, 8))
+        );
+        assert_eq!(parse_asset_cuda_version("whisper-bin-x64.zip"), None);
+    }
+
+    #[test]
+    fn remove_whisper_engine_files_cleans_engine_and_preserves_other_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::from_root(dir.path().to_path_buf());
+        fs::create_dir_all(&paths.bin_dir).unwrap();
+
+        for name in [
+            "whisper-cli.exe",
+            "ggml-cuda.dll",
+            "cublas64_12.dll",
+            "ffmpeg.exe",
+            "ffprobe.exe",
+            "onnxruntime.dll",
+            "libonnxruntime.so",
+        ] {
+            fs::write(paths.bin_dir.join(name), b"x").unwrap();
+        }
+
+        let removed = remove_whisper_engine_files(&paths).unwrap();
+        assert_eq!(removed, 3);
+        assert!(!paths.bin_dir.join("whisper-cli.exe").exists());
+        assert!(!paths.bin_dir.join("ggml-cuda.dll").exists());
+        assert!(!paths.bin_dir.join("cublas64_12.dll").exists());
+        assert!(paths.bin_dir.join("ffmpeg.exe").exists());
+        assert!(paths.bin_dir.join("ffprobe.exe").exists());
+        assert!(paths.bin_dir.join("onnxruntime.dll").exists());
+        assert!(paths.bin_dir.join("libonnxruntime.so").exists());
+    }
+
+    #[test]
+    fn semver_parsing_and_update_comparison_work() {
+        assert_eq!(parse_semver_tuple("v0.1.8"), Some((0, 1, 8)));
+        assert_eq!(parse_semver_tuple("0.1.8-beta.1"), Some((0, 1, 8)));
+        assert_eq!(parse_semver_tuple("invalid"), None);
+
+        assert!(is_newer_version("0.1.8", "v0.1.9"));
+        assert!(!is_newer_version("0.1.8", "v0.1.8"));
+        assert!(!is_newer_version("0.1.10", "v0.1.9"));
+        assert!(is_newer_version("0.1.9", "v0.2.0"));
     }
 
     #[test]
@@ -1269,6 +1498,7 @@ mod tests {
         let cuda = ComputeBackend::Cuda {
             device_name: "RTX".to_string(),
             vram_mb: 8192,
+            cuda_version: Some((12, 4)),
         };
         let vulkan = ComputeBackend::Vulkan {
             device_name: "Intel HD".to_string(),

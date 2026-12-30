@@ -112,9 +112,25 @@ pub fn parse_nvidia_smi_output(output: &str) -> Vec<ComputeBackend> {
             Some(ComputeBackend::Cuda {
                 device_name: device_name.to_string(),
                 vram_mb,
+                cuda_version: None,
             })
         })
         .collect()
+}
+
+/// Extrai a versão máxima de CUDA suportada pelo driver a partir do cabeçalho padrão do `nvidia-smi`.
+pub fn parse_nvidia_smi_cuda_version(output: &str) -> Option<(u32, u32)> {
+    let marker = "CUDA Version:";
+    let idx = output.find(marker)?;
+    let rest = output[idx + marker.len()..].trim_start();
+    let token: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    let (maj, min) = token.split_once('.')?;
+    let major = maj.parse::<u32>().ok()?;
+    let minor = min.parse::<u32>().ok()?;
+    Some((major, minor))
 }
 
 /// Faz parsing do nome das GPUs físicas em saídas do `vulkaninfo --summary`.
@@ -151,6 +167,16 @@ pub fn parse_vulkaninfo_output(output: &str) -> Vec<ComputeBackend> {
     results
 }
 
+fn probe_cuda_driver_version() -> Option<(u32, u32)> {
+    let mut cmd = Command::new("nvidia-smi");
+    configure_low_priority(&mut cmd);
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_nvidia_smi_cuda_version(&String::from_utf8_lossy(&out.stdout))
+}
+
 fn probe_cuda() -> Vec<ComputeBackend> {
     let mut cmd = Command::new("nvidia-smi");
     cmd.args([
@@ -158,12 +184,21 @@ fn probe_cuda() -> Vec<ComputeBackend> {
         "--format=csv,noheader,nounits",
     ]);
     configure_low_priority(&mut cmd);
-    match cmd.output() {
+    let mut devices = match cmd.output() {
         Ok(out) if out.status.success() => {
             parse_nvidia_smi_output(&String::from_utf8_lossy(&out.stdout))
         }
         _ => Vec::new(),
+    };
+    if !devices.is_empty() {
+        let cuda_ver = probe_cuda_driver_version();
+        for dev in &mut devices {
+            if let ComputeBackend::Cuda { cuda_version, .. } = dev {
+                *cuda_version = cuda_ver;
+            }
+        }
     }
+    devices
 }
 
 fn probe_vulkan() -> Vec<ComputeBackend> {
@@ -271,6 +306,7 @@ mod tests {
         let cuda_8g = ComputeBackend::Cuda {
             device_name: "RTX 4060".to_string(),
             vram_mb: 8192,
+            cuda_version: Some((12, 4)),
         };
         let vulkan = ComputeBackend::Vulkan {
             device_name: "AMD Radeon RX 6600".to_string(),
@@ -283,6 +319,7 @@ mod tests {
         let cuda_2g = ComputeBackend::Cuda {
             device_name: "MX450".to_string(),
             vram_mb: 2048,
+            cuda_version: None,
         };
         assert_eq!(
             select_backend(&[cuda_2g.clone(), vulkan.clone()], WhisperModel::LargeV3),
@@ -305,8 +342,20 @@ mod tests {
             ComputeBackend::Cuda {
                 device_name: "NVIDIA GeForce RTX 3060".to_string(),
                 vram_mb: 12288,
+                cuda_version: None,
             }
         );
+    }
+
+    #[test]
+    fn parse_nvidia_smi_cuda_version_extracts_major_minor() {
+        let sample_122 = "| NVIDIA-SMI 536.23   Driver Version: 536.23   CUDA Version: 12.2     |";
+        let sample_118 = "| NVIDIA-SMI 522.06   Driver Version: 522.06   CUDA Version: 11.8     |";
+        let sample_126 = "| NVIDIA-SMI 560.94   Driver Version: 560.94   CUDA Version: 12.6     |";
+        assert_eq!(parse_nvidia_smi_cuda_version(sample_122), Some((12, 2)));
+        assert_eq!(parse_nvidia_smi_cuda_version(sample_118), Some((11, 8)));
+        assert_eq!(parse_nvidia_smi_cuda_version(sample_126), Some((12, 6)));
+        assert_eq!(parse_nvidia_smi_cuda_version("sem versão aqui"), None);
     }
 
     #[test]

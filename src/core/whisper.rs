@@ -101,6 +101,22 @@ fn is_non_speech_marker(text: &str) -> bool {
     )
 }
 
+/// Detecta falhas de runtime de GPU/CUDA/Vulkan para permitir fallback automático para CPU (`-ng`).
+pub fn is_gpu_runtime_error(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    [
+        "cuda error",
+        "unsupported toolchain",
+        "ggml_cuda",
+        "no cuda-capable",
+        "out of memory",
+        "vulkan",
+        "vk::",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
 pub struct TranscribeChunkRequest<'a> {
     pub whisper_cli: &'a Path,
     pub model_path: &'a Path,
@@ -243,5 +259,16 @@ mod tests {
         assert_eq!(segs[0].start_ms, 301_500);
         assert_eq!(segs[0].end_ms, 304_800);
         assert_eq!(segs[0].text, "Boa tarde a todos.");
+    }
+
+    #[test]
+    fn is_gpu_runtime_error_matches_cuda_and_ignores_io() {
+        assert!(is_gpu_runtime_error(
+            "ggml_cuda_compute_forward: IM2COL failed | CUDA error: the provided PTX was compiled with an unsupported toolchain."
+        ));
+        assert!(is_gpu_runtime_error("out of memory"));
+        assert!(is_gpu_runtime_error("Vulkan device lost"));
+        assert!(!is_gpu_runtime_error("No such file or directory"));
+        assert!(!is_gpu_runtime_error("Permission denied"));
     }
 }
