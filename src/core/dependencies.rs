@@ -2,7 +2,7 @@ use crate::core::security::{
     log_security_event, record_managed_artifact, restrict_dir_permissions, validate_download_url,
     verify_file_sha256, SecuritySeverity,
 };
-use crate::core::types::{ComputeBackend, WhisperModel};
+use crate::core::types::{format_bytes, ComputeBackend, WhisperModel};
 use directories::ProjectDirs;
 use reqwest::blocking::Client;
 use reqwest::header::{CONTENT_LENGTH, RANGE};
@@ -17,6 +17,8 @@ use thiserror::Error;
 
 const MAX_EXTRACTED_FILE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_EXTRACTED_ARCHIVE_BYTES: u64 = 1_200 * 1024 * 1024;
+const MAX_EXTRACTED_CUDA_FILE_BYTES: u64 = 1_536 * 1024 * 1024;
+const MAX_EXTRACTED_CUDA_ARCHIVE_BYTES: u64 = 4_096 * 1024 * 1024;
 
 pub const FFMPEG_LINUX_URL: &str =
     "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz";
@@ -209,7 +211,7 @@ impl DependencyItem {
         match self {
             DependencyItem::Ffmpeg => "~90 MB",
             DependencyItem::WhisperCli { backend } => match backend {
-                ComputeBackend::Cuda { .. } => "~280 MB",
+                ComputeBackend::Cuda { .. } => "~700 MB",
                 ComputeBackend::Vulkan { .. } => "~45 MB",
                 ComputeBackend::Cpu => "~15 MB",
             },
@@ -556,8 +558,12 @@ where
                     speed_bps: 0.0,
                     stage_note: "Extraindo motor whisper.cpp e bibliotecas...".to_string(),
                 });
-                let extracted =
-                    extract_whisper_archive(&archive_path, &paths.bin_dir, &item.display_name())
+                let extracted = extract_whisper_archive(
+                    &archive_path,
+                    &paths.bin_dir,
+                    &item.display_name(),
+                    backend,
+                )
                         .inspect_err(|e| {
                             log_security_event(
                                 &paths.root_dir,
@@ -842,11 +848,16 @@ fn copy_limited<R: Read>(
     if written > limit {
         drop(out);
         let _ = fs::remove_file(target);
+        let fname = target
+            .file_name()
+            .map(|s| s.to_string_lossy())
+            .unwrap_or_else(|| target.to_string_lossy());
         return Err(DependencyError::Extract {
             item: label.to_string(),
             message: format!(
-                "Limite de segurança de descompressão excedido ({} bytes).",
-                limit
+                "Limite de segurança de descompressão excedido em '{}' ({}).",
+                fname,
+                format_bytes(limit)
             ),
         });
     }
@@ -1007,19 +1018,39 @@ fn extract_binaries_by_name(
     })
 }
 
+fn whisper_extraction_limits(backend: &ComputeBackend) -> (u64, u64) {
+    match backend {
+        ComputeBackend::Cuda { .. } => {
+            (MAX_EXTRACTED_CUDA_FILE_BYTES, MAX_EXTRACTED_CUDA_ARCHIVE_BYTES)
+        }
+        ComputeBackend::Vulkan { .. } | ComputeBackend::Cpu => {
+            (MAX_EXTRACTED_FILE_BYTES, MAX_EXTRACTED_ARCHIVE_BYTES)
+        }
+    }
+}
+
 fn extract_whisper_archive(
     archive_path: &Path,
     bin_dir: &Path,
     label: &str,
+    backend: &ComputeBackend,
 ) -> Result<Vec<PathBuf>, DependencyError> {
-    extract_matching_entries(archive_path, bin_dir, label, |fname| {
-        let fl = fname.to_lowercase();
-        let keep = fl == "whisper-cli"
-            || fl == "whisper-cli.exe"
-            || fl.ends_with(".dll")
-            || fl.contains(".so");
-        keep.then(|| fname.to_string())
-    })
+    let (max_file_bytes, max_archive_bytes) = whisper_extraction_limits(backend);
+    extract_matching_entries_with_limits(
+        archive_path,
+        bin_dir,
+        label,
+        max_file_bytes,
+        max_archive_bytes,
+        |fname| {
+            let fl = fname.to_lowercase();
+            let keep = fl == "whisper-cli"
+                || fl == "whisper-cli.exe"
+                || fl.ends_with(".dll")
+                || fl.contains(".so");
+            keep.then(|| fname.to_string())
+        },
+    )
 }
 
 fn extract_onnxruntime_lib(
@@ -1224,8 +1255,41 @@ mod tests {
             |f| (f == "ffmpeg").then(|| f.to_string()),
         )
         .unwrap_err();
+        let msg = err.to_string();
         assert!(matches!(err, DependencyError::Extract { .. }));
+        assert!(
+            msg.contains("ffmpeg") && msg.contains("128 B"),
+            "mensagem esperada deveria conter nome do arquivo e limite formatado, obtido: {msg}"
+        );
         assert!(!bin_dir.join("ffmpeg").exists());
+    }
+
+    #[test]
+    fn whisper_extraction_limits_grants_higher_budget_only_to_cuda() {
+        let cuda = ComputeBackend::Cuda {
+            device_name: "RTX".to_string(),
+            vram_mb: 8192,
+        };
+        let vulkan = ComputeBackend::Vulkan {
+            device_name: "Intel HD".to_string(),
+        };
+
+        assert_eq!(
+            whisper_extraction_limits(&cuda),
+            (1_536 * 1024 * 1024, 4_096 * 1024 * 1024)
+        );
+        assert_eq!(
+            whisper_extraction_limits(&vulkan),
+            (MAX_EXTRACTED_FILE_BYTES, MAX_EXTRACTED_ARCHIVE_BYTES)
+        );
+        assert_eq!(
+            whisper_extraction_limits(&ComputeBackend::Cpu),
+            (MAX_EXTRACTED_FILE_BYTES, MAX_EXTRACTED_ARCHIVE_BYTES)
+        );
+        assert_eq!(
+            DependencyItem::WhisperCli { backend: cuda }.approx_size_label(),
+            "~700 MB"
+        );
     }
 
     #[test]
