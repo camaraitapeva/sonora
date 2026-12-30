@@ -7,6 +7,17 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.1.9] - 2026-12-30
+
+### Adicionado
+- **Contingência automática para Proteção contra Ransomware (`os error 5`):** adicionados `AppPaths::fallback_exports_dir()` (`data/transcricoes`), `ExportError::is_permission_denied()` e campo retrocompatível `TranscriptionReport::export_fallback_notice` (também zerado no Modo Sigiloso). Quando a gravação na pasta de saída sofre `PermissionDenied`, o Sonora salva os arquivos na pasta de contingência fora das Pastas Controladas do Windows, registra `export_permission_denied_fallback` em `security.log`, conclui o job sem perder a transcrição e exibe um aviso âmbar no relatório.
+- **Persistência da Pasta de saída (`src/core/settings.rs`, `src/ui/app.rs`):** `output_dir` passou a ser salvo em `config/settings.json` e restaurado ao reabrir o app (com validação `is_dir()`).
+- **Guia de Proteção contra Ransomware (`README.md`):** passo a passo para liberar `sonora-windows-x64.exe` no *Acesso a Pastas Controladas* do Windows Defender.
+
+### Corrigido
+- **Contraste da barra de progresso e dos badges azuis (`src/ui/theme.rs`, `src/ui/panels.rs`):** criado `styled_progress_bar` com percentual branco em negrito sobre preenchimento azul (`#3B82F6`), ajustado `visuals.selection.stroke` para branco e clareado o texto dos badges azuis (ex.: `Processando`) para azul-celeste (`#93C5FD`).
+- **Alinhamento vertical das linhas da fila (`src/ui/panels.rs`):** cada linha da fila agora usa altura fixa `CONTROL_HEIGHT` (`26 px`), `Layout::left_to_right(Align::Center)`, `centered_rich_label` e botões padronizados (`22 px`), alinhando índice, nome do arquivo, tamanho, badge `Processando` e controles.
+
 ## [0.1.8] - 2026-12-30
 
 ### Adicionado

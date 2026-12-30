@@ -6,7 +6,7 @@
 
 Transcritor desktop nativo multiplataforma (**Windows** e **Linux**) em **Rust (`egui` / `eframe`)** para reuniões de comissão e sessões ordinárias, com processamento **100% local**, aceleração por GPU (**CUDA** / **Vulkan**) ou **CPU**, e foco em privacidade e segurança.
 
-> **Versão atual:** `v0.1.8` — desenvolvimento ativo em esquema **SemVer `0.MINOR.PATCH`** até a consolidação da `1.0.0`. Consulte o [CHANGELOG.md](CHANGELOG.md).
+> **Versão atual:** `v0.1.9` — desenvolvimento ativo em esquema **SemVer `0.MINOR.PATCH`** até a consolidação da `1.0.0`. Consulte o [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -60,6 +60,15 @@ O Windows Defender SmartScreen pode exibir *"O Windows protegeu o computador"* e
 3. **Para eliminar o aviso definitivamente:**
    - **Assinatura automática no GitHub Actions:** configure os secrets `WINDOWS_CERT_PFX_BASE64` (certificado Code Signing `.pfx` em Base64) e `WINDOWS_CERT_PASSWORD` em *Settings → Secrets and variables → Actions* — o workflow assinará automaticamente o `.exe` com `signtool` e timestamp DigiCert.
    - **Alternativas:** utilizar *Azure Trusted Signing*, instalar um certificado interno via GPO/AD nas estações da Câmara Municipal, ou submeter o executável para análise em [Microsoft Security Intelligence](https://www.microsoft.com/en-us/wdsi/filesubmission).
+
+### Proteção contra Ransomware (Acesso a Pastas Controladas)
+
+Se o **Acesso a Pastas Controladas** do Windows Defender estiver ativo, ele pode bloquear a gravação em `Documentos`, `Área de Trabalho`, `Vídeos` ou `OneDrive` (`os error 5`). A partir da `v0.1.9`, o Sonora **salva automaticamente os arquivos na pasta segura de contingência** (`%LOCALAPPDATA%\Sonora\Sonora\data\transcricoes`) para você nunca perder uma transcrição, exibindo um aviso no relatório final.
+
+Para gravar diretamente na pasta de origem:
+1. Abra **Segurança do Windows → Proteção contra vírus e ameaças → Gerenciar proteção contra ransomware**.
+2. Clique em **Permitir um app através do Acesso a pastas controladas → Adicionar app permitido → Procurar todos os apps**.
+3. Selecione o executável `sonora-windows-x64.exe` (ou escolha uma **Pasta de saída...** fora das pastas controladas, que agora fica salva em `settings.json`).
 
 ---
 
