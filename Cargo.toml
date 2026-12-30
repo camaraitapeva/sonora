@@ -1,6 +1,6 @@
 [package]
 name = "sonora"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Transcritor desktop nativo multiplataforma (Windows e Linux) para reuniões de comissão e sessões ordinárias"
 license-file = "LICENSE.md"

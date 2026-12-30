@@ -7,6 +7,13 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.2.1] - 2026-12-30
+
+### Corrigido
+- **Tipografia unificada (`sans-serif`)**: removidas todas as 31 chamadas `.monospace()` em `src/ui/panels.rs` e atualizado o comentário de documentação de `badge_text` em `src/ui/theme.rs`, padronizando toda a interface em uma única fonte proporcional (`sans-serif`).
+- **Recorte dos seletores da barra lateral**: `Idioma do áudio` e `Modelo Whisper (.bin)` agora ficam empilhados abaixo dos respectivos rótulos e ocupam toda a largura disponível (`ui.available_width().max(180.0)`), eliminando o corte da seta `▾` em qualquer largura da barra lateral (`300..=520 px`).
+- **Folga no editor de presets**: ampliada a reserva de largura de `preset_fields_grid` de `80.0` para `96.0 px` para evitar aperto nos rótulos em larguras estreitas.
+
 ## [0.2.0] - 2026-12-30
 
 ### Alterado
