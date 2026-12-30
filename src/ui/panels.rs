@@ -43,30 +43,42 @@ pub enum HeaderAction {
 }
 
 const WIDE_LAYOUT_BREAKPOINT: f32 = 1200.0;
-const HEADER_CONTROL_HEIGHT: f32 = 26.0;
+const CONTROL_HEIGHT: f32 = 26.0;
+const BUTTON_HEIGHT: f32 = 28.0;
+const EXEC_BUTTON_HEIGHT: f32 = 30.0;
+const FOOTER_HEIGHT: f32 = 32.0;
 
-fn render_header_title(ui: &mut Ui) {
-    ui.label(
-        RichText::new("SONORA")
-            .size(21.0)
-            .strong()
-            .color(TEXT_PRIMARY),
-    );
-    badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), TEXT_MUTED);
-}
-
-fn centered_label(ui: &mut Ui, text: &str) {
-    let rich = RichText::new(text).size(12.0).color(TEXT_MUTED);
+fn centered_rich_label(ui: &mut Ui, rich: RichText, height: f32) {
     let galley = egui::WidgetText::from(rich).into_galley(
         ui,
         Some(egui::TextWrapMode::Extend),
         f32::INFINITY,
         egui::TextStyle::Body,
     );
-    let size = egui::vec2(galley.size().x, HEADER_CONTROL_HEIGHT);
+    let size = egui::vec2(galley.size().x, height);
     let (rect, _resp) = ui.allocate_exact_size(size, egui::Sense::hover());
     let text_pos = egui::pos2(rect.left(), rect.center().y - galley.size().y * 0.5);
-    ui.painter().galley(text_pos, galley, TEXT_MUTED);
+    ui.painter().galley(text_pos, galley, TEXT_PRIMARY);
+}
+
+fn centered_label(ui: &mut Ui, text: &str, height: f32) {
+    centered_rich_label(ui, RichText::new(text).size(12.0).color(TEXT_MUTED), height);
+}
+
+fn action_button<'a>(text: impl Into<egui::WidgetText>, height: f32) -> egui::Button<'a> {
+    egui::Button::new(text).min_size(egui::vec2(0.0, height))
+}
+
+fn render_header_title(ui: &mut Ui) {
+    centered_rich_label(
+        ui,
+        RichText::new("SONORA")
+            .size(21.0)
+            .strong()
+            .color(TEXT_PRIMARY),
+        BUTTON_HEIGHT,
+    );
+    badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), TEXT_MUTED);
 }
 
 fn render_header_badges(ui: &mut Ui, t: &UiText, hardware: &HardwareInfo) {
@@ -87,60 +99,59 @@ fn render_header_badges(ui: &mut Ui, t: &UiText, hardware: &HardwareInfo) {
     );
 }
 
-fn render_header_controls(
+fn render_header_controls_inner(
     ui: &mut Ui,
     t: &UiText,
     profile: ResourceProfile,
     threads: usize,
 ) -> HeaderAction {
     let mut action = HeaderAction::None;
-    ui.horizontal_wrapped(|ui| {
-        let spacing = ui.spacing_mut();
-        spacing.interact_size.y = HEADER_CONTROL_HEIGHT;
-        spacing.button_padding = egui::vec2(10.0, 4.0);
-        spacing.item_spacing = egui::vec2(8.0, 6.0);
+    let spacing = ui.spacing_mut();
+    spacing.interact_size.y = BUTTON_HEIGHT;
+    spacing.button_padding = egui::vec2(10.0, 4.0);
+    spacing.item_spacing = egui::vec2(8.0, 6.0);
 
-        centered_label(ui, t.resources_label());
-        let mut selected_profile = profile;
-        egui::ComboBox::from_id_salt("resource_profile_combo")
-            .selected_text(format!("{} • {} thr", t.resource_profile_label(profile), threads))
-            .show_ui(ui, |ui| {
-                for p in ResourceProfile::ALL {
-                    if ui
-                        .selectable_value(
-                            &mut selected_profile,
-                            *p,
-                            t.resource_profile_label(*p),
-                        )
-                        .changed()
-                    {
-                        action = HeaderAction::ProfileChanged(*p);
-                    }
+    centered_label(ui, t.resources_label(), BUTTON_HEIGHT);
+    let mut selected_profile = profile;
+    egui::ComboBox::from_id_salt("resource_profile_combo")
+        .selected_text(format!("{} • {} thr", t.resource_profile_label(profile), threads))
+        .show_ui(ui, |ui| {
+            for p in ResourceProfile::ALL {
+                if ui
+                    .selectable_value(
+                        &mut selected_profile,
+                        *p,
+                        t.resource_profile_label(*p),
+                    )
+                    .changed()
+                {
+                    action = HeaderAction::ProfileChanged(*p);
                 }
-            });
+            }
+        });
 
-        let libs_btn = egui::Button::new(t.libs_and_models_btn())
-            .min_size(egui::vec2(0.0, HEADER_CONTROL_HEIGHT));
-        if ui.add(libs_btn).clicked() {
-            action = HeaderAction::ToggleDepsWindow;
-        }
+    if ui
+        .add(action_button(t.libs_and_models_btn(), BUTTON_HEIGHT))
+        .clicked()
+    {
+        action = HeaderAction::ToggleDepsWindow;
+    }
 
-        centered_label(ui, t.ui_lang_label());
-        let mut selected_ui_lang = t.lang;
-        egui::ComboBox::from_id_salt("ui_lang_combo")
-            .selected_text(selected_ui_lang.short_label())
-            .width(74.0)
-            .show_ui(ui, |ui| {
-                for l in UiLanguage::ALL {
-                    if ui
-                        .selectable_value(&mut selected_ui_lang, *l, l.label())
-                        .changed()
-                    {
-                        action = HeaderAction::UiLanguageChanged(*l);
-                    }
+    centered_label(ui, t.ui_lang_label(), BUTTON_HEIGHT);
+    let mut selected_ui_lang = t.lang;
+    egui::ComboBox::from_id_salt("ui_lang_combo")
+        .selected_text(selected_ui_lang.short_label())
+        .width(74.0)
+        .show_ui(ui, |ui| {
+            for l in UiLanguage::ALL {
+                if ui
+                    .selectable_value(&mut selected_ui_lang, *l, l.label())
+                    .changed()
+                {
+                    action = HeaderAction::UiLanguageChanged(*l);
                 }
-            });
-    });
+            }
+        });
     action
 }
 
@@ -148,18 +159,23 @@ fn render_banner_buttons(ui: &mut Ui, t: &UiText) -> HeaderAction {
     let mut action = HeaderAction::None;
     ui.horizontal_wrapped(|ui| {
         let spacing = ui.spacing_mut();
-        spacing.interact_size.y = HEADER_CONTROL_HEIGHT;
+        spacing.interact_size.y = CONTROL_HEIGHT;
         spacing.button_padding = egui::vec2(10.0, 4.0);
         spacing.item_spacing = egui::vec2(8.0, 6.0);
 
-        let recheck_btn =
-            egui::Button::new(t.recheck_btn()).min_size(egui::vec2(0.0, HEADER_CONTROL_HEIGHT));
-        if ui.add(recheck_btn).clicked() {
+        if ui
+            .add(action_button(t.recheck_btn(), CONTROL_HEIGHT))
+            .clicked()
+        {
             action = HeaderAction::RefreshDeps;
         }
-        let download_btn = egui::Button::new(RichText::new(t.download_now_btn()).strong())
-            .min_size(egui::vec2(0.0, HEADER_CONTROL_HEIGHT));
-        if ui.add(download_btn).clicked() {
+        if ui
+            .add(action_button(
+                RichText::new(t.download_now_btn()).strong(),
+                CONTROL_HEIGHT,
+            ))
+            .clicked()
+        {
             action = HeaderAction::StartDownload;
         }
     });
@@ -185,28 +201,33 @@ pub fn render_header_and_banner(
         if avail >= WIDE_LAYOUT_BREAKPOINT {
             let right_w = 520.0_f32;
             let left_w = (avail - right_w - 16.0).max(320.0);
-            ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(left_w, HEADER_CONTROL_HEIGHT),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        render_header_title(ui);
-                        ui.add_space(6.0);
-                        render_header_badges(ui, t, hardware);
-                    },
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        action = render_header_controls(ui, t, profile, threads);
+            ui.allocate_ui_with_layout(
+                egui::vec2(avail, BUTTON_HEIGHT),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(left_w, BUTTON_HEIGHT),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            render_header_title(ui);
+                            ui.add_space(6.0);
+                            render_header_badges(ui, t, hardware);
+                        },
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.set_min_height(BUTTON_HEIGHT);
+                            action = render_header_controls_inner(ui, t, profile, threads);
+                        });
                     });
-                });
-            });
+                },
+            );
         } else {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
                 render_header_title(ui);
                 ui.add_space(4.0);
-                action = render_header_controls(ui, t, profile, threads);
+                action = render_header_controls_inner(ui, t, profile, threads);
             });
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
@@ -356,38 +377,56 @@ pub fn render_queue_panel(
 
     card_frame().show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(t.queue_title()).size(15.0).strong());
-            ui.add_space(6.0);
+            let spacing = ui.spacing_mut();
+            spacing.interact_size.y = BUTTON_HEIGHT;
+            spacing.button_padding = egui::vec2(12.0, 5.0);
+            spacing.item_spacing = egui::vec2(8.0, 6.0);
+
+            centered_rich_label(
+                ui,
+                RichText::new(t.queue_title())
+                    .size(15.0)
+                    .strong()
+                    .color(TEXT_PRIMARY),
+                BUTTON_HEIGHT,
+            );
+            ui.add_space(4.0);
             if ui
-                .add_enabled(!busy, egui::Button::new(t.add_files_btn()))
+                .add_enabled(!busy, action_button(t.add_files_btn(), BUTTON_HEIGHT))
                 .clicked()
             {
                 action = QueueAction::PickFiles;
             }
             if ui
-                .add_enabled(!busy, egui::Button::new(t.output_dir_btn()))
+                .add_enabled(!busy, action_button(t.output_dir_btn(), BUTTON_HEIGHT))
                 .clicked()
             {
                 action = QueueAction::PickOutputDir;
             }
             if output_dir.is_some()
                 && ui
-                    .add_enabled(!busy, egui::Button::new(t.use_source_dir_btn()))
+                    .add_enabled(!busy, action_button(t.use_source_dir_btn(), BUTTON_HEIGHT))
                     .clicked()
             {
                 action = QueueAction::ClearOutputDir;
             }
-            if !queue.is_empty() && !busy && ui.button(t.clear_finished_btn()).clicked() {
+            if !queue.is_empty()
+                && !busy
+                && ui
+                    .add(action_button(t.clear_finished_btn(), BUTTON_HEIGHT))
+                    .clicked()
+            {
                 action = QueueAction::ClearFinished;
             }
         });
 
+        ui.add_space(6.0);
         let out_label = match output_dir {
             Some(dir) => format!("{} {}", t.output_custom_prefix(), dir.display()),
             None => t.output_same_folder().to_string(),
         };
         ui.label(RichText::new(out_label).size(11.5).color(TEXT_MUTED));
-        ui.add_space(4.0);
+        ui.add_space(6.0);
 
         if queue.is_empty() {
             ui.allocate_ui_with_layout(
@@ -622,8 +661,21 @@ pub fn render_config_panel(
 
             ui.add_space(6.0);
             ui.separator();
+            ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(t.preset_label()).strong().size(12.5));
+                let spacing = ui.spacing_mut();
+                spacing.interact_size.y = CONTROL_HEIGHT;
+                spacing.button_padding = egui::vec2(10.0, 4.0);
+                spacing.item_spacing = egui::vec2(8.0, 6.0);
+
+                centered_rich_label(
+                    ui,
+                    RichText::new(t.preset_label())
+                        .strong()
+                        .size(12.5)
+                        .color(TEXT_PRIMARY),
+                    CONTROL_HEIGHT,
+                );
                 let current_name = editor
                     .selected_preset_id
                     .as_deref()
@@ -647,46 +699,70 @@ pub fn render_config_panel(
                             }
                         }
                     });
-                if ui.small_button(t.btn_new()).clicked() {
+                if ui.add(action_button(t.btn_new(), CONTROL_HEIGHT)).clicked() {
                     action = ConfigAction::NewPreset;
                 }
-                if ui.small_button(t.btn_save()).clicked() {
+                if ui.add(action_button(t.btn_save(), CONTROL_HEIGHT)).clicked() {
                     action = ConfigAction::SavePreset;
                 }
                 if editor.selected_preset_id.is_some() {
-                    if ui.small_button(t.btn_duplicate()).clicked() {
+                    if ui
+                        .add(action_button(t.btn_duplicate(), CONTROL_HEIGHT))
+                        .clicked()
+                    {
                         action = ConfigAction::DuplicatePreset;
                     }
-                    if ui.small_button(t.btn_delete()).clicked() {
+                    if ui
+                        .add(action_button(t.btn_delete(), CONTROL_HEIGHT))
+                        .clicked()
+                    {
                         action = ConfigAction::DeletePreset;
                     }
                 }
-                if ui.small_button(t.btn_restore_defaults()).clicked() {
+                if ui
+                    .add(action_button(t.btn_restore_defaults(), CONTROL_HEIGHT))
+                    .clicked()
+                {
                     action = ConfigAction::RestoreDefaults;
                 }
             });
+            ui.add_space(4.0);
 
             ui.collapsing(t.edit_glossary_header(), |ui| {
+                ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(t.field_name());
+                    let spacing = ui.spacing_mut();
+                    spacing.interact_size.y = BUTTON_HEIGHT;
+                    spacing.item_spacing = egui::vec2(8.0, 6.0);
+
+                    centered_label(ui, t.field_name(), BUTTON_HEIGHT);
                     ui.add(
                         egui::TextEdit::singleline(&mut editor.name)
                             .desired_width(240.0)
+                            .margin(egui::Margin::symmetric(8, 6))
+                            .vertical_align(egui::Align::Center)
                             .hint_text(t.hint_preset_name()),
                     );
-                    ui.label(t.field_description());
+                    ui.add_space(4.0);
+                    centered_label(ui, t.field_description(), BUTTON_HEIGHT);
+                    let desc_w = ui.available_width().max(220.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut editor.description)
-                            .desired_width(280.0)
+                            .desired_width(desc_w)
+                            .margin(egui::Margin::symmetric(8, 6))
+                            .vertical_align(egui::Align::Center)
                             .hint_text(t.hint_optional()),
                     );
                 });
+                ui.add_space(8.0);
                 ui.add(
                     egui::TextEdit::multiline(&mut editor.prompt_text)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY)
+                        .margin(egui::Margin::symmetric(8, 6))
                         .hint_text(t.hint_prompt()),
                 );
+                ui.add_space(4.0);
             });
 
             if let Some((msg, color)) = &editor.feedback {
@@ -721,11 +797,17 @@ pub fn render_execution_and_report(
 
     card_frame().show(ui, |ui| {
         ui.horizontal(|ui| {
+            let spacing = ui.spacing_mut();
+            spacing.interact_size.y = EXEC_BUTTON_HEIGHT;
+            spacing.button_padding = egui::vec2(14.0, 6.0);
+            spacing.item_spacing = egui::vec2(8.0, 6.0);
+
             let start_btn = egui::Button::new(
                 RichText::new(t.start_btn())
                     .strong()
                     .color(Color32::WHITE),
             )
+            .min_size(egui::vec2(0.0, EXEC_BUTTON_HEIGHT))
             .fill(ACCENT_BLUE);
             if ui.add_enabled(!busy && can_start, start_btn).clicked() {
                 action = ExecutionAction::StartBatch;
@@ -734,6 +816,7 @@ pub fn render_execution_and_report(
                 && ui
                     .add(
                         egui::Button::new(RichText::new(t.cancel_btn()).color(Color32::WHITE))
+                            .min_size(egui::vec2(0.0, EXEC_BUTTON_HEIGHT))
                             .fill(ACCENT_RED),
                     )
                     .clicked()
@@ -741,11 +824,7 @@ pub fn render_execution_and_report(
                 action = ExecutionAction::CancelBatch;
             }
             if !busy && !can_start {
-                ui.label(
-                    RichText::new(t.start_disabled_hint())
-                        .size(12.0)
-                        .color(TEXT_MUTED),
-                );
+                centered_label(ui, t.start_disabled_hint(), EXEC_BUTTON_HEIGHT);
             }
         });
 
@@ -800,33 +879,53 @@ pub fn render_execution_and_report(
         ui.add_space(6.0);
         banner_frame(ACCENT_EMERALD).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(
+                let spacing = ui.spacing_mut();
+                spacing.interact_size.y = BUTTON_HEIGHT;
+                spacing.button_padding = egui::vec2(10.0, 4.0);
+                spacing.item_spacing = egui::vec2(8.0, 6.0);
+
+                centered_rich_label(
+                    ui,
                     RichText::new(t.report_title())
                         .size(15.0)
                         .strong()
                         .color(ACCENT_EMERALD),
+                    BUTTON_HEIGHT,
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(t.save_json_btn()).clicked() {
+                    if ui
+                        .add(action_button(t.save_json_btn(), BUTTON_HEIGHT))
+                        .clicked()
+                    {
                         action = ExecutionAction::SaveReportJson;
                     }
-                    if ui.button(t.save_txt_btn()).clicked() {
+                    if ui
+                        .add(action_button(t.save_txt_btn(), BUTTON_HEIGHT))
+                        .clicked()
+                    {
                         action = ExecutionAction::SaveReportTxt;
                     }
                     let copy_resp = ui
-                        .add_enabled(!confidential_mode, egui::Button::new(t.copy_report_btn()))
+                        .add_enabled(
+                            !confidential_mode,
+                            action_button(t.copy_report_btn(), BUTTON_HEIGHT),
+                        )
                         .on_disabled_hover_text(t.copy_report_blocked_confidential_hint());
                     if copy_resp.clicked() {
                         action = ExecutionAction::CopyReport;
                     }
                     if let Some(dir) = rep.output_files.first().and_then(|f| f.parent()) {
-                        if ui.button(t.open_folder_btn()).clicked() {
+                        if ui
+                            .add(action_button(t.open_folder_btn(), BUTTON_HEIGHT))
+                            .clicked()
+                        {
                             action = ExecutionAction::OpenFolder(dir.to_path_buf());
                         }
                     }
                 });
             });
 
+            ui.add_space(6.0);
             egui::Grid::new("report_grid")
                 .num_columns(2)
                 .spacing([18.0, 4.0])
@@ -959,28 +1058,36 @@ pub fn render_branding_footer(
     t: &UiText,
     camara_logo: Option<&egui::TextureHandle>,
 ) {
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(format!(
-                "Sonora v{} - {}",
-                env!("CARGO_PKG_VERSION"),
-                t.app_subtitle()
-            ))
-            .size(11.0)
-            .color(TEXT_MUTED),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let Some(logo) = camara_logo {
-                render_camara_logo(ui, logo, 32.0);
-                ui.add_space(6.0);
-            }
-            ui.label(
-                RichText::new(t.footer_institution_label())
-                    .size(11.0)
-                    .color(TEXT_MUTED),
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), FOOTER_HEIGHT),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            centered_rich_label(
+                ui,
+                RichText::new(format!(
+                    "Sonora v{} - {}",
+                    env!("CARGO_PKG_VERSION"),
+                    t.app_subtitle()
+                ))
+                .size(11.0)
+                .color(TEXT_MUTED),
+                FOOTER_HEIGHT,
             );
-        });
-    });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if let Some(logo) = camara_logo {
+                    render_camara_logo(ui, logo, FOOTER_HEIGHT);
+                    ui.add_space(6.0);
+                }
+                centered_rich_label(
+                    ui,
+                    RichText::new(t.footer_institution_label())
+                        .size(11.0)
+                        .color(TEXT_MUTED),
+                    FOOTER_HEIGHT,
+                );
+            });
+        },
+    );
 }
 
 /// Tela de carregamento exibida imediatamente enquanto hardware e dependências são verificados.

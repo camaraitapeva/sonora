@@ -80,7 +80,7 @@ pub fn badge(ui: &mut egui::Ui, label: &str, color: Color32) {
         ))
         .stroke(Stroke::new(1.0_f32, color))
         .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(9, 3));
+        .inner_margin(Margin::symmetric(10, 4));
     frame.show(ui, |ui| {
         ui.label(egui::RichText::new(label).size(11.5).color(color).strong());
     });
