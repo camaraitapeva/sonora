@@ -7,6 +7,13 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - `0.x.0` (MINOR): novas funcionalidades relevantes.
 - `1.0.0`: reservada para quando o software estiver validado em uso real e consolidado.
 
+## [0.2.2] - 2026-12-30
+
+### Corrigido
+- **Progresso final em `100%` (`Concluído`)**: adicionada a variante `PipelineStage::Completed` emitida ao fim de `process_single_file` com `realtime_factor`, levando a barra a `100%` (em verde esmeralda) e `Restante (ETA): 00:00:00` ao concluir o arquivo (em vez de permanecer em `98%` / `Exportando...`).
+- **Botões do cabeçalho do relatório**: substituído `ui.horizontal_wrapped` por `ui.allocate_ui_with_layout` com largura fixa no cabeçalho do relatório em `src/ui/panels.rs`, garantindo que `Abrir pasta`, `Copiar relatório`, `Salvar TXT` e `Salvar JSON` fiquem sempre visíveis e alinhados à direita.
+- **Pasta segura automática após bloqueio por Ransomware**: ao ocorrer `os error 5` / `PermissionDenied` na exportação, o Sonora agora altera automaticamente `output_dir` para a pasta segura (`data/transcricoes`) tanto para os próximos arquivos do mesmo lote quanto em `config/settings.json`, evitando repetir o aviso em transcrições futuras, e exibe mensagem mais clara confirmando o salvamento bem-sucedido.
+
 ## [0.2.1] - 2026-12-30
 
 ### Corrigido
